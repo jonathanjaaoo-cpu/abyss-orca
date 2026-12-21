@@ -1,0 +1,2144 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>ABYSS // Orca PWA</title>
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#04142b" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #030e21;
+      color: #e2e8f0;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      touch-action: none;
+    }
+
+    .glass-panel {
+      background: rgba(6, 13, 28, 0.88);
+      
+      border: 1px solid rgba(125, 211, 252, 0.18);
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+    }
+
+    .glass-btn {
+      background: rgba(10, 19, 39, 0.90);
+      
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      transition: all 0.2s ease;
+    }
+
+    .glass-btn:hover {
+      border-color: rgba(56, 189, 248, 0.6);
+      background: rgba(16, 31, 60, 0.94);
+    }
+
+    .glass-btn.active {
+      border-color: rgba(56, 189, 248, 0.9);
+      background: rgba(14, 116, 144, 0.38);
+      color: #e0f2fe;
+      box-shadow: 0 0 18px rgba(56, 189, 248, 0.28);
+    }
+
+    .fpv-vignette {
+      pointer-events: none;
+      position: fixed;
+      inset: 0;
+      z-index: 5;
+      background: radial-gradient(circle at 50% 50%, transparent 58%, rgba(2, 8, 22, 0.62) 100%);
+      opacity: 0;
+      transition: opacity 0.4s ease;
+    }
+
+    .fpv-vignette.visible {
+      opacity: 1;
+    }
+
+    .sonar-flash {
+      pointer-events: none;
+      position: fixed;
+      inset: 0;
+      z-index: 6;
+      border: 2px solid rgba(56, 189, 248, 0.5);
+      opacity: 0;
+      transition: opacity 0.45s ease;
+    }
+
+    .sonar-flash.active {
+      opacity: 1;
+    }
+
+    @keyframes pulseSoft {
+      0%, 100% { opacity: 0.58; transform: scale(1); }
+      50% { opacity: 1; transform: scale(1.06); }
+    }
+
+    .mic-listening {
+      animation: pulseSoft 1.4s infinite ease-in-out;
+      border-color: rgba(192, 132, 252, 0.9) !important;
+      background: rgba(107, 33, 168, 0.44) !important;
+    }
+
+    input, textarea {
+      user-select: text;
+    }
+
+    .hud-layer {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 10px;
+    }
+
+    .hud-layer > * {
+      pointer-events: auto;
+    }
+
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+  <div id="fpv-vignette" class="fpv-vignette"></div>
+  <div id="sonar-flash" class="sonar-flash"></div>
+
+  <!-- HUD Principal -->
+  <div class="hud-layer">
+    <!-- Barra Superior -->
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="glass-panel rounded-xl px-3 py-2 flex items-center gap-2.5">
+        <div class="w-2.5 h-2.5 rounded-full bg-cyan-400 shadow-[0_0_10px_#22d3ee]" id="status-dot"></div>
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-semibold tracking-[0.16em] uppercase text-cyan-200" id="orca-name-badge">NYX · MATRIARCA</span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800/80 text-slate-300 border border-slate-700/70" id="mode-badge">LOCAL</span>
+          </div>
+          <div class="text-[10px] sm:text-[11px] text-slate-400 flex flex-wrap items-center gap-2 mt-0.5">
+            <span>Zona: <strong class="text-slate-200 font-medium" id="zone-readout">Arrecife Profundo</strong></span>
+            <span>Refugios: <strong class="text-cyan-300 font-semibold" id="refuge-count">0</strong></span>
+            <span>Dif: <strong class="text-violet-300 font-semibold" id="difficulty-readout">Nv. 1</strong></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Acciones Rápidas Superiores -->
+      <div class="flex items-center gap-1.5 flex-wrap">
+        <button id="btn-fpv" class="glass-btn rounded-xl px-2.5 py-1.5 text-[11px] font-medium text-slate-200 flex items-center gap-1" title="Cambiar entre 3ra persona y ojos de la orca">
+          <span>👁️</span>
+          <span id="btn-fpv-label">Primera Orca</span>
+        </button>
+        <button id="btn-sonar" class="glass-btn rounded-xl px-2.5 py-1.5 text-[11px] font-medium text-cyan-200 flex items-center gap-1" title="Emitir pulso de ecolocalización">
+          <span>〰️</span>
+          <span>Sonar</span>
+        </button>
+        <button id="btn-refuge" class="glass-btn rounded-xl px-2.5 py-1.5 text-[11px] font-medium text-emerald-200 flex items-center gap-1" title="Establecer refugio aquí">
+          <span>⚓</span>
+          <span class="hidden sm:inline">Refugio</span>
+        </button>
+        <button id="btn-dungeon" class="glass-btn rounded-xl px-2.5 py-1.5 text-[11px] font-medium text-fuchsia-200 flex items-center gap-1" title="Progreso y entrada a la Mazmorra Subterránea">
+          <span>⛩️</span>
+          <span>Mazmorra</span>
+        </button>
+        <button id="btn-enigma" class="glass-btn rounded-xl px-2.5 py-1.5 text-[11px] font-medium text-violet-200 flex items-center gap-1" title="Enigma #1 del Barco Hundido">
+          <span>❖</span>
+          <span class="hidden sm:inline">Enigma</span>
+        </button>
+        <button id="btn-story" class="glass-btn rounded-xl px-2.5 py-1.5 text-[11px] font-medium text-slate-200 flex items-center gap-1" title="Tu Historia y Tatuajes">
+          <span>✦</span>
+        </button>
+        <button id="btn-audio" class="glass-btn rounded-xl px-2.5 py-1.5 text-[11px] font-medium text-slate-300" title="Audio submarino suave">
+          🔇
+        </button>
+      </div>
+    </div>
+
+    <!-- Centro: Panel de Progreso / Manada + Retícula FPV + Controles -->
+    <div class="flex items-center justify-between pointer-events-none my-auto px-0.5 gap-2">
+      <!-- Panel Izquierdo: Progresión real + Manada -->
+      <div class="glass-panel rounded-xl px-2.5 py-2 pointer-events-auto flex flex-col gap-1.5 text-[10px] sm:text-[11px] text-slate-300 max-w-[155px]">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-slate-400">Energía</span>
+          <span id="energy-text" class="text-cyan-300 font-medium">82%</span>
+        </div>
+        <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+          <div id="energy-bar" class="h-full bg-gradient-to-r from-cyan-500 to-violet-400 rounded-full transition-all duration-300" style="width: 82%"></div>
+        </div>
+
+        <div class="pt-1 border-t border-slate-800/80 space-y-1">
+          <div class="flex items-center justify-between">
+            <span class="text-slate-400">Manada</span>
+            <span id="pod-status-text" class="text-cyan-200 font-medium">Sola (1)</span>
+          </div>
+          <div id="gestation-row" class="hidden flex-col gap-1">
+            <div class="flex items-center justify-between text-[10px] text-emerald-300">
+              <span>Gestación</span>
+              <span id="gestation-pct">0%</span>
+            </div>
+            <div class="w-full h-1 bg-slate-800 rounded-full overflow-hidden">
+              <div id="gestation-bar" class="h-full bg-emerald-400 rounded-full transition-all duration-300" style="width: 0%"></div>
+            </div>
+          </div>
+          <div class="flex items-center justify-between">
+            <span class="text-slate-400">Familiares</span>
+            <span id="familiars-text" class="text-violet-300 font-medium">0 / 2</span>
+          </div>
+          <div class="flex items-center justify-between">
+            <span class="text-slate-400">Tatuajes</span>
+            <span id="tattoos-text" class="text-fuchsia-300 font-medium">0 / 2</span>
+          </div>
+          <div class="flex items-center justify-between">
+            <span class="text-slate-400">Reliquias</span>
+            <span id="relics-text" class="text-amber-300 font-medium">10</span>
+          </div>
+          <div class="flex items-center justify-between">
+            <span class="text-slate-400">Prof.</span>
+            <span id="depth-text" class="text-slate-200 font-mono">32m</span>
+          </div>
+        </div>
+
+        <!-- 2 Órdenes Maestras de Manada -->
+        <div class="grid grid-cols-2 gap-1 pt-1 border-t border-slate-800/80">
+          <button id="btn-call-pod" class="glass-btn rounded-lg py-1 px-1 text-[10px] text-cyan-200 font-medium" title="Llamar a la manada para protegerte o atacar al tiburón">Llamar</button>
+          <button id="btn-disperse-pod" class="glass-btn rounded-lg py-1 px-1 text-[10px] text-slate-300 font-medium" title="Dar espacio: la manada patrulla lejos">Espacio</button>
+        </div>
+      </div>
+
+      <!-- Retícula limpia en modo Primera Orca -->
+      <div id="fpv-reticle" class="hidden flex-col items-center justify-center opacity-80">
+        <div class="w-11 h-11 rounded-full border border-cyan-300/45 flex items-center justify-center">
+          <div class="w-1.5 h-1.5 rounded-full bg-cyan-300"></div>
+        </div>
+        <span id="fpv-heading" class="text-[10px] font-mono text-cyan-200 mt-1 tracking-widest">RUMBO 000°</span>
+      </div>
+
+      <!-- Controles de Navegación Rápida -->
+      <div class="glass-panel rounded-xl p-1.5 pointer-events-auto flex flex-col items-center gap-1">
+        <button id="ctrl-up" class="glass-btn w-8 h-8 rounded-lg text-xs text-slate-200 flex items-center justify-center" title="Avanzar / Acelerar">▲</button>
+        <div class="flex items-center gap-1">
+          <button id="ctrl-left" class="glass-btn w-8 h-8 rounded-lg text-xs text-slate-200 flex items-center justify-center" title="Girar izquierda">◀</button>
+          <button id="ctrl-auto" class="glass-btn w-8 h-8 rounded-lg text-[10px] text-cyan-300 flex items-center justify-center active" title="Alternar instinto autónomo">IA</button>
+          <button id="ctrl-right" class="glass-btn w-8 h-8 rounded-lg text-xs text-slate-200 flex items-center justify-center" title="Girar derecha">▶</button>
+        </div>
+        <button id="ctrl-turn" class="glass-btn w-8 h-8 rounded-lg text-[11px] text-slate-300 flex items-center justify-center" title="Dar la vuelta 180°">↺</button>
+      </div>
+    </div>
+
+    <!-- Barra Inferior: Diálogo Proactivo + Comandos -->
+    <div class="flex flex-col gap-1.5 max-w-2xl w-full mx-auto">
+      <div id="orca-dialog-box" class="glass-panel rounded-xl px-3 py-2 flex items-center justify-between gap-2">
+        <div class="text-xs leading-relaxed text-slate-200 flex-1">
+          <span class="text-cyan-300 font-semibold mr-1.5" id="orca-speaker">Nyx:</span>
+          <span id="orca-message">Primera meta natural: encuentra a la otra orca para formar vínculo y manada. Luego rescata 2 familiares y 2 tatuajes neón para abrir la Mazmorra.</span>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="btn-proactive-action" class="hidden glass-btn rounded-lg px-2.5 py-1 text-[11px] font-medium text-emerald-200 border-emerald-400/50">Ir a ver</button>
+          <span id="ai-state-pill" class="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-cyan-950/70 text-cyan-300 border border-cyan-500/30">Explorando</span>
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-1">
+        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+          <button class="quick-cmd glass-btn shrink-0 rounded-full px-2.5 py-1 text-[11px] text-emerald-200" data-cmd="busca pareja">Buscar pareja</button>
+          <button class="quick-cmd glass-btn shrink-0 rounded-full px-2.5 py-1 text-[11px] text-violet-200" data-cmd="ayuda familiar">Rescatar familiar</button>
+          <button class="quick-cmd glass-btn shrink-0 rounded-full px-2.5 py-1 text-[11px] text-fuchsia-200" data-cmd="busca cofre tatuaje">Cofre tatuaje</button>
+          <button class="quick-cmd glass-btn shrink-0 rounded-full px-2.5 py-1 text-[11px] text-rose-200" data-cmd="enfrenta tiburon">Tiburón</button>
+          <button class="quick-cmd glass-btn shrink-0 rounded-full px-2.5 py-1 text-[11px] text-slate-300" data-cmd="vamos al barco hundido">Barco</button>
+          <button class="quick-cmd glass-btn shrink-0 rounded-full px-2.5 py-1 text-[11px] text-slate-300" data-cmd="busca el portal">Portal</button>
+          <button class="quick-cmd glass-btn shrink-0 rounded-full px-2.5 py-1 text-[11px] text-cyan-200" data-cmd="salta a la superficie">Salta</button>
+        </div>
+
+        <form id="cmd-form" class="glass-panel rounded-xl p-1.5 flex items-center gap-1.5">
+          <button type="button" id="btn-mic" class="glass-btn rounded-lg w-9 h-8 flex items-center justify-center text-sm shrink-0" title="Hablar en lenguaje normal">
+            🎙️
+          </button>
+          <input
+            id="cmd-input"
+            type="text"
+            autocomplete="off"
+            placeholder="Habla normal: 'busca pareja', 'llamar manada', 'rescata al pulpo', 'entra a la mazmorra'..."
+            class="flex-1 bg-transparent text-xs text-slate-100 placeholder-slate-400 px-2 py-1 focus:outline-none"
+          />
+          <button type="submit" class="glass-btn rounded-lg px-3 h-8 text-xs font-medium text-cyan-200 shrink-0">
+            Enviar
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Mazmorra Subterránea + Minijuego Real de Presión Hidráulica -->
+  <div id="modal-dungeon" class="fixed inset-0 z-30 hidden items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4">
+    <div class="glass-panel rounded-2xl max-w-md w-full p-5 border border-fuchsia-400/35 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-3">
+        <div>
+          <span class="text-[10px] uppercase tracking-[0.2em] text-fuchsia-300">Cueva Subterránea · Nivel 1</span>
+          <h2 class="text-base font-semibold text-white mt-0.5">Mazmorra de la Fosa</h2>
+        </div>
+        <button id="close-dungeon" class="glass-btn w-8 h-8 rounded-lg text-slate-300 text-sm">✕</button>
+      </div>
+
+      <!-- Checklist de Requisitos Reales -->
+      <div id="dungeon-reqs-box" class="rounded-xl bg-slate-900/80 border border-slate-700/70 p-3.5 space-y-2 mb-3 text-xs">
+        <p class="text-slate-300 font-medium">Requisitos para descender al túnel subterráneo:</p>
+        <div class="flex items-center justify-between">
+          <span class="text-slate-400">1. Formar Vínculo / Manada</span>
+          <span id="req-pod" class="text-rose-300 font-semibold">Pendiente</span>
+        </div>
+        <div class="flex items-center justify-between">
+          <span class="text-slate-400">2. Vincular 2 Familiares (Pulpo + Manta)</span>
+          <span id="req-fam" class="text-rose-300 font-semibold">0 / 2</span>
+        </div>
+        <div class="flex items-center justify-between">
+          <span class="text-slate-400">3. Cargar 2 Tatuajes Neón (luz de cueva)</span>
+          <span id="req-tat" class="text-rose-300 font-semibold">0 / 2</span>
+        </div>
+      </div>
+
+      <!-- Minijuego de Ingeniería Real (se desbloquea al cumplir los 3 requisitos) -->
+      <div id="dungeon-puzzle-box" class="hidden space-y-3">
+        <div class="rounded-xl bg-fuchsia-950/35 border border-fuchsia-500/30 p-3 text-xs text-slate-200 leading-relaxed">
+          <strong>Prueba de Física Real — Compuerta a 40m de profundidad:</strong><br />
+          En el océano real, la presión aumenta <strong>+1.0 ATM cada 10 metros</strong> (sumado a <strong>1.0 ATM</strong> en la superficie).
+          Tu familiar <em>Pulpo Kuro</em> te habilita las 3 válvulas: ajusta la cámara para igualar exactamente la presión exterior de <strong>40 metros</strong> y abrir el Cofre Secreto.
+        </div>
+
+        <div class="space-y-2.5 text-xs">
+          <div>
+            <div class="flex justify-between mb-1">
+              <span class="text-slate-300">Válvula A (Base atmosférica)</span>
+              <span id="val-a-lbl" class="text-cyan-300 font-mono">1.0 ATM</span>
+            </div>
+            <input id="valve-a" type="range" min="0" max="3" step="0.5" value="1" class="w-full accent-cyan-400" />
+          </div>
+          <div>
+            <div class="flex justify-between mb-1">
+              <span class="text-slate-300">Válvula B (Columna de agua)</span>
+              <span id="val-b-lbl" class="text-violet-300 font-mono">1.0 ATM</span>
+            </div>
+            <input id="valve-b" type="range" min="0" max="4" step="0.5" value="1" class="w-full accent-violet-400" />
+          </div>
+          <div>
+            <div class="flex justify-between mb-1">
+              <span class="text-slate-300">Válvula C (Compensador fino)</span>
+              <span id="val-c-lbl" class="text-emerald-300 font-mono">0.5 ATM</span>
+            </div>
+            <input id="valve-c" type="range" min="0" max="2" step="0.5" value="0.5" class="w-full accent-emerald-400" />
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between rounded-xl bg-slate-900/90 px-3.5 py-2.5 border border-slate-700/80">
+          <span class="text-xs text-slate-400">Presión interna actual:</span>
+          <span id="pressure-total" class="text-sm font-mono font-bold text-cyan-300">2.5 ATM</span>
+        </div>
+
+        <button id="btn-test-pressure" type="button" class="w-full rounded-xl py-2.5 text-xs font-semibold bg-fuchsia-500/25 hover:bg-fuchsia-500/35 border border-fuchsia-400/50 text-fuchsia-100 transition">
+          Abrir Compuerta Hidráulica
+        </button>
+      </div>
+
+      <div id="dungeon-feedback" class="text-xs rounded-xl px-3 py-2 mt-3 hidden"></div>
+    </div>
+  </div>
+
+  <!-- Modal: Acertijo #1 Anti-IA (El Casco Silencioso) -->
+  <div id="modal-enigma" class="fixed inset-0 z-30 hidden items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4">
+    <div class="glass-panel rounded-2xl max-w-md w-full p-5 border border-violet-400/30">
+      <div class="flex items-center justify-between mb-3">
+        <div>
+          <span class="text-[10px] uppercase tracking-[0.2em] text-violet-300">Enigma Anti-IA · Barco Hundido</span>
+          <h2 class="text-base font-semibold text-white mt-0.5">El Casco Silencioso</h2>
+        </div>
+        <button id="close-enigma" class="glass-btn w-8 h-8 rounded-lg text-slate-300 text-sm">✕</button>
+      </div>
+
+      <p class="text-xs text-slate-300 leading-relaxed mb-3">
+        En el costado del <strong>Barco Hundido</strong> hay cuatro placas numeradas (I, II, III, IV). Alguien dejó este mensaje grabado en el acero:
+      </p>
+
+      <div class="rounded-xl bg-slate-900/80 border border-slate-700/70 p-3.5 text-xs text-cyan-100 italic leading-relaxed mb-3">
+        "Tres luces gritan para distraer a quien le pregunta la respuesta a una máquina. Esta compuerta no abre ante el brillo ni ante la suma: solo obedece a la placa que guarda silencio cuando pasas el sonar."
+      </div>
+
+      <div id="enigma-options" class="grid grid-cols-2 gap-2 mb-3">
+        <button class="enigma-choice glass-btn rounded-xl py-2.5 text-xs font-medium text-slate-200" data-choice="I">Placa I · ◈</button>
+        <button class="enigma-choice glass-btn rounded-xl py-2.5 text-xs font-medium text-slate-200" data-choice="II">Placa II · △</button>
+        <button class="enigma-choice glass-btn rounded-xl py-2.5 text-xs font-medium text-slate-200" data-choice="III">Placa III · ○</button>
+        <button class="enigma-choice glass-btn rounded-xl py-2.5 text-xs font-medium text-slate-200" data-choice="IV">Placa IV · ✕</button>
+      </div>
+
+      <div id="enigma-feedback" class="text-xs rounded-xl px-3 py-2 hidden"></div>
+    </div>
+  </div>
+
+  <!-- Modal: Tu Historia & Tatuajes Bioluminiscentes -->
+  <div id="modal-story" class="fixed inset-0 z-30 hidden items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4">
+    <div class="glass-panel rounded-2xl max-w-md w-full p-5 border border-cyan-400/25 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-3">
+        <div>
+          <span class="text-[10px] uppercase tracking-[0.2em] text-cyan-300">Identidad &amp; Tatuajes Neón</span>
+          <h2 class="text-base font-semibold text-white mt-0.5">Tu Historia (sin filtros)</h2>
+        </div>
+        <button id="close-story" class="glass-btn w-8 h-8 rounded-lg text-slate-300 text-sm">✕</button>
+      </div>
+
+      <p class="text-xs text-slate-400 leading-relaxed mb-3">
+        La orca conserva siempre su color natural blanco y negro con una <strong>"P" orgánica sutil</strong> integrada en su flanco. Los tatuajes solo encienden líneas bioluminiscentes para entrar a cuevas oscuras.
+      </p>
+
+      <div class="space-y-3">
+        <div>
+          <label for="input-user-name" class="block text-[11px] text-slate-300 mb-1">¿Cómo quieres que te llame?</label>
+          <input id="input-user-name" type="text" placeholder="Ej. Perlita, o el apodo que quieras..." class="w-full rounded-xl bg-slate-900/90 border border-slate-700/80 px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400" />
+        </div>
+
+        <div>
+          <label for="input-orca-name" class="block text-[11px] text-slate-300 mb-1">Nombre de tu Orca Matriarca</label>
+          <input id="input-orca-name" type="text" value="Nyx" placeholder="Ej. Nyx, Umbra, Kuro..." class="w-full rounded-xl bg-slate-900/90 border border-slate-700/80 px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400" />
+        </div>
+
+        <div>
+          <label for="input-story-text" class="block text-[11px] text-slate-300 mb-1">Cuéntame qué te gusta, qué ves o qué te molesta</label>
+          <textarea id="input-story-text" rows="2" placeholder="Escribe como quieras, sin corregir nada..." class="w-full rounded-xl bg-slate-900/90 border border-slate-700/80 px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400"></textarea>
+        </div>
+
+        <div>
+          <span class="block text-[11px] text-slate-300 mb-1.5">Brillo de Tatuajes Neón (sobre orca natural)</span>
+          <div class="grid grid-cols-3 gap-2">
+            <button type="button" class="skin-btn glass-btn rounded-xl py-2 px-2 text-[11px] text-slate-200 active" data-skin="classic">Natural ("P")</button>
+            <button type="button" class="skin-btn glass-btn rounded-xl py-2 px-2 text-[11px] text-cyan-200" data-skin="arctic">Neón Cian</button>
+            <button type="button" class="skin-btn glass-btn rounded-xl py-2 px-2 text-[11px] text-fuchsia-200" data-skin="bio">Neón Violeta</button>
+          </div>
+        </div>
+
+        <div class="pt-2 border-t border-slate-800">
+          <label for="input-worker-url" class="block text-[11px] text-slate-400 mb-1">Cloudflare Worker IA (opcional para modo nube)</label>
+          <input id="input-worker-url" type="url" placeholder="https://tu-worker.workers.dev/chat (opcional)" class="w-full rounded-xl bg-slate-900/70 border border-slate-800 px-3 py-2 text-[11px] text-slate-300 focus:outline-none focus:border-cyan-500" />
+        </div>
+
+        <button id="btn-save-story" type="button" class="w-full rounded-xl py-2.5 text-xs font-semibold bg-cyan-500/25 hover:bg-cyan-500/35 border border-cyan-400/50 text-cyan-100 transition">
+          Guardar y aplicar
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // ==========================================================
+      // ESTADO GLOBAL V2
+      // ==========================================================
+      const state = {
+        userName: '',
+        orcaName: 'Nyx',
+        userStory: '',
+        skin: 'classic',
+        workerUrl: '',
+        fpv: false,
+        autoPilot: true,
+        audioEnabled: false,
+        energy: 82,
+        relics: 10,
+        refuges: 0,
+        difficulty: 1,
+        // Progresión de Manada, Familiares y Tatuajes
+        podBonded: false,
+        gestationProgress: 0,
+        calfBorn: false,
+        podCommand: 'patrol', // 'rally' | 'disperse' | 'patrol'
+        familiars: { octopus: false, manta: false },
+        tattoosUnlocked: 0,
+        dungeonCleared: false,
+        enigmaSolved: false,
+        portalActive: false,
+        inAnomalyDimension: false,
+        currentZone: 'Arrecife Profundo',
+        targetPoint: null,
+        targetLabel: '',
+        huntingSchool: false,
+        breaching: false,
+        breachPhase: 0,
+        manualTurn: 0,
+        manualBoost: false,
+        sonarTimer: 0,
+        hatchOpenProgress: 0,
+        portalCooldown: 0,
+        proactiveTimer: 12,
+        pendingProactiveCmd: null
+      };
+
+      try {
+        const saved = localStorage.getItem('abyss_orca_v2');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          Object.assign(state, parsed, {
+            fpv: false,
+            audioEnabled: false,
+            manualTurn: 0,
+            manualBoost: false,
+            sonarTimer: 0,
+            breaching: false,
+            portalCooldown: 0,
+            proactiveTimer: 12
+          });
+        }
+      } catch (e) {}
+
+      function persistState() {
+        try {
+          localStorage.setItem('abyss_orca_v2', JSON.stringify({
+            userName: state.userName,
+            orcaName: state.orcaName,
+            userStory: state.userStory,
+            skin: state.skin,
+            workerUrl: state.workerUrl,
+            energy: Math.round(state.energy),
+            relics: state.relics,
+            refuges: state.refuges,
+            difficulty: state.difficulty,
+            podBonded: state.podBonded,
+            gestationProgress: state.gestationProgress,
+            calfBorn: state.calfBorn,
+            familiars: state.familiars,
+            tattoosUnlocked: state.tattoosUnlocked,
+            dungeonCleared: state.dungeonCleared,
+            enigmaSolved: state.enigmaSolved,
+            portalActive: state.portalActive
+          }));
+        } catch (e) {}
+      }
+
+      // ==========================================================
+      // AUDIO SUBMARINO SUAVE
+      // ==========================================================
+      let audioCtx = null;
+      let ambientGain = null;
+
+      function initAudio() {
+        if (audioCtx) return;
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextClass) return;
+        audioCtx = new AudioContextClass();
+        const bufferSize = audioCtx.sampleRate * 3;
+        const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+        const data = buffer.getChannelData(0);
+        let b0 = 0, b1 = 0, b2 = 0;
+        for (let i = 0; i < bufferSize; i++) {
+          const white = Math.random() * 2 - 1;
+          b0 = 0.997 * b0 + white * 0.029;
+          b1 = 0.985 * b1 + white * 0.032;
+          b2 = 0.950 * b2 + white * 0.048;
+          data[i] = (b0 + b1 + b2) * 0.16;
+        }
+        const noise = audioCtx.createBufferSource();
+        noise.buffer = buffer;
+        noise.loop = true;
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = 165;
+        ambientGain = audioCtx.createGain();
+        ambientGain.gain.value = 0.0;
+        noise.connect(filter);
+        filter.connect(ambientGain);
+        ambientGain.connect(audioCtx.destination);
+        noise.start();
+      }
+
+      function toggleAudio() {
+        initAudio();
+        if (!audioCtx) return;
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        state.audioEnabled = !state.audioEnabled;
+        if (ambientGain) {
+          ambientGain.gain.setTargetAtTime(state.audioEnabled ? 0.2 : 0.0, audioCtx.currentTime, 0.35);
+        }
+        document.getElementById('btn-audio').textContent = state.audioEnabled ? '🔊' : '🔇';
+        document.getElementById('btn-audio').classList.toggle('active', state.audioEnabled);
+      }
+
+      function playSoftSonarSound() {
+        if (!state.audioEnabled || !audioCtx) return;
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(320, now);
+        osc.frequency.exponentialRampToValueAtTime(175, now + 0.9);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.075, now + 0.08);
+        gain.gain.exponentialRampToValueAtTime(0.0008, now + 1.15);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 1.2);
+      }
+
+      // ==========================================================
+      // ESCENA 3D
+      // ==========================================================
+      const container = document.getElementById('canvas-container');
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x04142b);
+      scene.fog = new THREE.FogExp2(0x051833, 0.0076);
+
+      const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.15, 260);
+      const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.35));
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.18;
+      container.appendChild(renderer.domElement);
+
+      const hemiLight = new THREE.HemisphereLight(0x7dd3fc, 0x081930, 1.38);
+      scene.add(hemiLight);
+      const moonLight = new THREE.DirectionalLight(0xbae6fd, 1.85);
+      moonLight.position.set(22, 52, 24);
+      scene.add(moonLight);
+      const rimLight = new THREE.DirectionalLight(0x38bdf8, 1.1);
+      rimLight.position.set(-28, 12, -26);
+      scene.add(rimLight);
+
+      const ZONES = {
+        reef: { name: 'Arrecife Profundo', pos: new THREE.Vector3(0, -1, 0) },
+        arch: { name: 'Arco del Arrecife', pos: new THREE.Vector3(-12, -3.5, 16) },
+        shipwreck: { name: 'Barco Hundido', pos: new THREE.Vector3(34, -6.5, -22) },
+        portal: { name: 'Grieta del Portal', pos: new THREE.Vector3(-32, -3.5, -28) },
+        cave: { name: 'Cueva Subterránea', pos: new THREE.Vector3(24, -7.2, 24) }
+      };
+
+      // Superficie y rayos de luz
+      const surfaceGeo = new THREE.PlaneGeometry(240, 240, 32, 32);
+      surfaceGeo.rotateX(Math.PI / 2);
+      const waterSurface = new THREE.Mesh(
+        surfaceGeo,
+        new THREE.MeshStandardMaterial({
+          color: 0x38bdf8,
+          emissive: 0x0c4a6e,
+          emissiveIntensity: 0.45,
+          transparent: true,
+          opacity: 0.28,
+          roughness: 0.15,
+          side: THREE.DoubleSide
+        })
+      );
+      waterSurface.position.y = 14.5;
+      scene.add(waterSurface);
+
+      const godRays = [];
+      const rayGeo = new THREE.ConeGeometry(4.8, 28, 12, 1, true);
+      const rayMat = new THREE.MeshBasicMaterial({
+        color: 0x7dd3fc,
+        transparent: true,
+        opacity: 0.055,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+      for (let i = 0; i < 8; i++) {
+        const ray = new THREE.Mesh(rayGeo, rayMat);
+        ray.position.set((Math.random() - 0.5) * 75, 2, (Math.random() - 0.5) * 75);
+        ray.rotation.z = 0.16;
+        ray.rotation.x = -0.08;
+        scene.add(ray);
+        godRays.push(ray);
+      }
+
+      // ==========================================================
+      // CONSTRUCTOR DE ORCAS (CON FIRMA "P" ORGÁNICA + TATUAJES NEÓN)
+      // ==========================================================
+      function createOrcaSkinTexture(skinMode, tattooCount, isMainOrca) {
+        const canvas = document.createElement('canvas');
+        canvas.width = 1024;
+        canvas.height = 512;
+        const ctx = canvas.getContext('2d');
+
+        // La orca SIEMPRE mantiene su color real blanco y negro
+        const darkColor = '#070b14';
+        const lightColor = '#f1f5f9';
+        const saddleColor = 'rgba(148, 163, 184, 0.65)';
+
+        ctx.fillStyle = darkColor;
+        ctx.fillRect(0, 0, 1024, 512);
+
+        // Vientre blanco natural
+        const bellyGrad = ctx.createLinearGradient(0, 0, 0, 512);
+        bellyGrad.addColorStop(0, lightColor);
+        bellyGrad.addColorStop(0.85, lightColor);
+        bellyGrad.addColorStop(1, darkColor);
+
+        ctx.fillStyle = bellyGrad;
+        ctx.beginPath();
+        ctx.moveTo(435, 34);
+        ctx.bezierCurveTo(380, 120, 410, 230, 395, 305);
+        ctx.bezierCurveTo(335, 325, 320, 385, 388, 395);
+        ctx.bezierCurveTo(435, 400, 455, 455, 512, 465);
+        ctx.bezierCurveTo(569, 455, 589, 400, 636, 395);
+        ctx.bezierCurveTo(704, 385, 689, 325, 629, 305);
+        ctx.bezierCurveTo(614, 230, 644, 120, 589, 34);
+        ctx.quadraticCurveTo(512, 16, 435, 34);
+        ctx.closePath();
+        ctx.fill();
+
+        // FIRMA SUTIL "P" ORGÁNICA (trazo tipo grafiti natural desde el lóbulo ventral hacia la mancha de silla)
+        if (isMainOrca) {
+          function drawSubtlePFlank(startX, dir) {
+            ctx.save();
+            ctx.strokeStyle = lightColor;
+            ctx.lineWidth = 14;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            // Asta orgánica subiendo desde el vientre al flanco
+            ctx.beginPath();
+            ctx.moveTo(startX, 342);
+            ctx.quadraticCurveTo(startX + dir * 32, 295, startX + dir * 72, 268);
+            // Bucle sutil tipo grafiti que se funde hacia la silla dorsal formando una "P" estilizada
+            ctx.bezierCurveTo(
+              startX + dir * 112, 240,
+              startX + dir * 118, 298,
+              startX + dir * 56, 305
+            );
+            ctx.stroke();
+            ctx.restore();
+          }
+          drawSubtlePFlank(362, -1);
+          drawSubtlePFlank(662, 1);
+        }
+
+        // Parches oculares blancos
+        function drawEyePatch(cx, cy, tilt) {
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.rotate(tilt);
+          ctx.fillStyle = lightColor;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 34, 62, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+        drawEyePatch(215, 86, -0.22);
+        drawEyePatch(809, 86, 0.22);
+
+        // Mancha de silla gris detrás de la aleta dorsal
+        ctx.fillStyle = saddleColor;
+        ctx.beginPath();
+        ctx.ellipse(0, 285, 122, 46, 0.12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(1024, 285, 122, 46, -0.12, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Tatuajes Bioluminiscentes Neón (se activan al desbloquear cofres o elegir brillo en Tu Historia)
+        const showCyan = isMainOrca && (tattooCount >= 1 || skinMode === 'arctic' || skinMode === 'bio');
+        const showViolet = isMainOrca && (tattooCount >= 2 || skinMode === 'bio');
+
+        if (showCyan) {
+          ctx.save();
+          ctx.strokeStyle = '#22d3ee';
+          ctx.shadowColor = '#22d3ee';
+          ctx.shadowBlur = 14;
+          ctx.lineWidth = 6;
+          ctx.beginPath();
+          ctx.moveTo(215, 152);
+          ctx.quadraticCurveTo(175, 250, 125, 385);
+          ctx.moveTo(809, 152);
+          ctx.quadraticCurveTo(849, 250, 899, 385);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        if (showViolet) {
+          ctx.save();
+          ctx.strokeStyle = '#e879f9';
+          ctx.shadowColor = '#d946ef';
+          ctx.shadowBlur = 16;
+          ctx.lineWidth = 5;
+          // Resalta suavemente en neón el contorno de la "P" orgánica y el lomo
+          ctx.beginPath();
+          ctx.moveTo(362, 342);
+          ctx.quadraticCurveTo(330, 295, 290, 268);
+          ctx.bezierCurveTo(250, 240, 244, 298, 306, 305);
+          ctx.moveTo(662, 342);
+          ctx.quadraticCurveTo(694, 295, 734, 268);
+          ctx.bezierCurveTo(774, 240, 780, 298, 718, 305);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.ClampToEdgeWrapping;
+        return tex;
+      }
+
+      function buildOrcaRig(scaleFactor, isMainOrca) {
+        const rig = new THREE.Group();
+        const visualGroup = new THREE.Group();
+        visualGroup.scale.setScalar(scaleFactor);
+        rig.add(visualGroup);
+
+        const lengthSegs = isMainOrca ? 26 : 16;
+        const radialSegs = isMainOrca ? 16 : 10;
+        const bodyLen = 8.4;
+
+        const positions = [];
+        const uvs = [];
+        const indices = [];
+        const baseCoords = [];
+
+        for (let i = 0; i <= lengthSegs; i++) {
+          const t = i / lengthSegs;
+          const z = (0.5 - t) * bodyLen;
+          let rx, ry, yOffset;
+          if (t < 0.12) {
+            const k = t / 0.12;
+            const s = Math.sin(k * Math.PI * 0.5);
+            rx = 0.06 + 0.88 * Math.pow(s, 0.65);
+            ry = 0.05 + 0.76 * Math.pow(s, 0.62);
+            yOffset = -0.14 * (1 - k);
+          } else if (t < 0.44) {
+            const k = (t - 0.12) / 0.32;
+            rx = 0.94 + 0.24 * Math.sin(k * Math.PI * 0.68);
+            ry = 0.81 + 0.34 * Math.sin(k * Math.PI * 0.65);
+            yOffset = 0.06 * Math.sin(k * Math.PI);
+          } else {
+            const k = (t - 0.44) / 0.56;
+            const taper = Math.pow(1 - k, 1.38);
+            rx = Math.max(0.08, 1.14 * taper);
+            ry = Math.max(0.11, 1.11 * Math.pow(1 - k, 1.18));
+            yOffset = -0.05 * k;
+          }
+
+          for (let j = 0; j <= radialSegs; j++) {
+            const u = j / radialSegs;
+            const angle = u * Math.PI * 2;
+            const x = Math.sin(angle) * rx;
+            const y = Math.cos(angle) * ry + yOffset;
+            positions.push(x, y, z);
+            baseCoords.push({ x, y, z, t });
+            uvs.push(u, t);
+          }
+        }
+
+        const stride = radialSegs + 1;
+        for (let i = 0; i < lengthSegs; i++) {
+          for (let j = 0; j < radialSegs; j++) {
+            const a = i * stride + j;
+            const b = (i + 1) * stride + j;
+            const c = (i + 1) * stride + (j + 1);
+            const d = i * stride + (j + 1);
+            indices.push(a, b, d);
+            indices.push(b, c, d);
+          }
+        }
+
+        const bodyGeo = new THREE.BufferGeometry();
+        bodyGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        bodyGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+        bodyGeo.setIndex(indices);
+        bodyGeo.computeVertexNormals();
+
+        const bodyMat = new THREE.MeshStandardMaterial({
+          map: createOrcaSkinTexture(state.skin, state.tattoosUnlocked, isMainOrca),
+          roughness: 0.22,
+          metalness: 0.14
+        });
+        const bodyMesh = new THREE.Mesh(bodyGeo, bodyMat);
+        visualGroup.add(bodyMesh);
+
+        const finMat = new THREE.MeshStandardMaterial({ color: 0x070b14, roughness: 0.24, metalness: 0.18 });
+
+        const dorsalShape = new THREE.Shape();
+        dorsalShape.moveTo(0, 0);
+        dorsalShape.quadraticCurveTo(0.25, 1.25, -0.32, 2.35);
+        dorsalShape.quadraticCurveTo(-0.52, 2.42, -0.58, 2.22);
+        dorsalShape.quadraticCurveTo(-0.42, 1.1, -1.25, 0);
+        dorsalShape.closePath();
+
+        const dorsalGeo = new THREE.ExtrudeGeometry(dorsalShape, { depth: 0.12, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.05, bevelSegments: 3 });
+        dorsalGeo.center();
+        const dorsalMesh = new THREE.Mesh(dorsalGeo, finMat);
+        dorsalMesh.rotation.y = Math.PI / 2;
+        dorsalMesh.position.set(0, 1.72, 0.15);
+        visualGroup.add(dorsalMesh);
+
+        const pecShape = new THREE.Shape();
+        pecShape.moveTo(0, 0);
+        pecShape.bezierCurveTo(0.45, 0.38, 1.45, 0.42, 1.85, -0.15);
+        pecShape.bezierCurveTo(2.05, -0.55, 1.45, -1.05, 0.65, -0.82);
+        pecShape.quadraticCurveTo(0.15, -0.62, 0, 0);
+        const pecGeo = new THREE.ExtrudeGeometry(pecShape, { depth: 0.09, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.04, bevelSegments: 2 });
+
+        const leftPec = new THREE.Mesh(pecGeo, finMat);
+        leftPec.position.set(0.82, -0.42, 1.55);
+        leftPec.rotation.set(Math.PI / 2.25, -0.32, -0.25);
+        visualGroup.add(leftPec);
+
+        const rightPec = new THREE.Mesh(pecGeo, finMat);
+        rightPec.scale.x = -1;
+        rightPec.position.set(-0.82, -0.42, 1.55);
+        rightPec.rotation.set(Math.PI / 2.25, 0.32, 0.25);
+        visualGroup.add(rightPec);
+
+        const flukeGroup = new THREE.Group();
+        flukeGroup.position.set(0, -0.05, -4.1);
+        const flukeShape = new THREE.Shape();
+        flukeShape.moveTo(0, 0.18);
+        flukeShape.bezierCurveTo(0.55, 0.1, 1.55, -0.22, 2.05, -0.95);
+        flukeShape.quadraticCurveTo(1.15, -0.98, 0.18, -0.58);
+        flukeShape.lineTo(0, -0.34);
+        flukeShape.lineTo(-0.18, -0.58);
+        flukeShape.quadraticCurveTo(-1.15, -0.98, -2.05, -0.95);
+        flukeShape.bezierCurveTo(-1.55, -0.22, -0.55, 0.1, 0, 0.18);
+        const flukeGeo = new THREE.ExtrudeGeometry(flukeShape, { depth: 0.07, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 2 });
+        flukeGeo.rotateX(Math.PI / 2);
+        flukeGroup.add(new THREE.Mesh(flukeGeo, finMat));
+        visualGroup.add(flukeGroup);
+
+        const eyeGeo = new THREE.SphereGeometry(0.085, 12, 12);
+        const eyeMat = new THREE.MeshStandardMaterial({ color: 0x090d16, roughness: 0.05, metalness: 0.5, emissive: 0x0ea5e9, emissiveIntensity: 0.25 });
+        const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
+        leftEye.position.set(0.84, -0.05, 2.95);
+        const rightEye = new THREE.Mesh(eyeGeo, eyeMat);
+        rightEye.position.set(-0.84, -0.05, 2.95);
+        visualGroup.add(leftEye, rightEye);
+
+        if (isMainOrca) {
+          const orcaGlow = new THREE.PointLight(0x7dd3fc, 1.35, 24);
+          orcaGlow.position.set(2.5, 3.2, 4.2);
+          rig.add(orcaGlow);
+        }
+
+        return { rig, visualGroup, bodyGeo, bodyMat, baseCoords, dorsalMesh, leftPec, rightPec, flukeGroup };
+      }
+
+      // Orca Principal (Matriarca)
+      const orca = buildOrcaRig(1.0, true);
+      orca.rig.position.set(0, 1.5, 10);
+      scene.add(orca.rig);
+
+      // Segunda Orca (Pareja para formar Vínculo y Manada)
+      const mateOrca = buildOrcaRig(0.94, false);
+      mateOrca.rig.position.set(-22, 1.2, 6);
+      scene.add(mateOrca.rig);
+      const mateGlow = new THREE.PointLight(0x34d399, 0.9, 14);
+      mateOrca.rig.add(mateGlow);
+
+      // Cría de Orca (aparece cuando termina la Gestación)
+      const calfOrca = buildOrcaRig(0.46, false);
+      calfOrca.rig.position.set(-20, 1.2, 4);
+      calfOrca.rig.visible = state.calfBorn;
+      scene.add(calfOrca.rig);
+
+      const orcaPhysics = {
+        yaw: Math.PI,
+        pitch: 0,
+        speed: 4.5,
+        swimPhase: 0,
+        roll: 0,
+        autoBehavior: 'explore_reef',
+        behaviorTimer: 10
+      };
+
+      // ==========================================================
+      // TIBURÓN ABISAL (LA MANADA LO INTIMIDA Y LO HACE HUIR)
+      // ==========================================================
+      const sharkGroup = new THREE.Group();
+      const sharkMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.25 });
+      const sharkBody = new THREE.Mesh(new THREE.ConeGeometry(0.85, 6.2, 10), sharkMat);
+      sharkBody.rotation.x = Math.PI / 2;
+      sharkGroup.add(sharkBody);
+      const sharkFin = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.5, 4), sharkMat);
+      sharkFin.position.set(0, 0.9, 0.2);
+      sharkFin.rotation.x = -0.35;
+      sharkGroup.add(sharkFin);
+      const sharkTail = new THREE.Mesh(new THREE.ConeGeometry(0.65, 1.7, 4), sharkMat);
+      sharkTail.position.set(0, 0.2, -3.4);
+      sharkTail.rotation.x = -Math.PI / 2;
+      sharkGroup.add(sharkTail);
+      sharkGroup.position.set(22, -2.5, 14);
+      scene.add(sharkGroup);
+      let sharkFleeTimer = 0;
+
+      // ==========================================================
+      // 2 FAMILIARES RESCATABLES (PULPO KURO + MANTARRAYA VELO)
+      // ==========================================================
+      // Familiar #1: Pulpo Kuro (junto al Barco Hundido)
+      const octopusGroup = new THREE.Group();
+      const octoMat = new THREE.MeshStandardMaterial({ color: 0x9333ea, emissive: 0x7e22ce, emissiveIntensity: 0.55, roughness: 0.35 });
+      const octoHead = new THREE.Mesh(new THREE.SphereGeometry(0.75, 14, 14), octoMat);
+      octopusGroup.add(octoHead);
+      for (let t = 0; t < 8; t++) {
+        const ang = (t / 8) * Math.PI * 2;
+        const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.04, 1.7, 6), octoMat);
+        arm.position.set(Math.cos(ang) * 0.65, -0.7, Math.sin(ang) * 0.65);
+        arm.rotation.z = Math.cos(ang) * 0.45;
+        arm.rotation.x = Math.sin(ang) * 0.45;
+        octopusGroup.add(arm);
+      }
+      const octoLight = new THREE.PointLight(0xc084fc, 1.1, 14);
+      octopusGroup.add(octoLight);
+      octopusGroup.position.set(27, -5.0, -14);
+      scene.add(octopusGroup);
+
+      // Familiar #2: Mantarraya Velo (cerca del Arco del Arrecife)
+      const mantaGroup = new THREE.Group();
+      const mantaMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, emissive: 0x0284c7, emissiveIntensity: 0.55, side: THREE.DoubleSide });
+      const mantaWingShape = new THREE.Shape();
+      mantaWingShape.moveTo(0, 1.3);
+      mantaWingShape.quadraticCurveTo(2.4, 0.2, 0, -1.2);
+      mantaWingShape.quadraticCurveTo(-2.4, 0.2, 0, 1.3);
+      const mantaGeo = new THREE.ShapeGeometry(mantaWingShape);
+      mantaGeo.rotateX(-Math.PI / 2);
+      mantaGroup.add(new THREE.Mesh(mantaGeo, mantaMat));
+      const mantaLight = new THREE.PointLight(0x38bdf8, 1.1, 14);
+      mantaGroup.add(mantaLight);
+      mantaGroup.position.set(-14, -2.5, 18);
+      scene.add(mantaGroup);
+
+      // ==========================================================
+      // 2 COFRES DE TATUAJE NEÓN EN EL OCÉANO
+      // ==========================================================
+      const tattooChests = [];
+      function createTattooChest(pos, colorHex, id) {
+        const g = new THREE.Group();
+        const box = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.95, 0),
+          new THREE.MeshStandardMaterial({ color: colorHex, emissive: colorHex, emissiveIntensity: 0.9, roughness: 0.2 })
+        );
+        g.add(box);
+        const halo = new THREE.Mesh(
+          new THREE.TorusGeometry(1.4, 0.08, 10, 28),
+          new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.65 })
+        );
+        halo.rotation.x = Math.PI / 2;
+        g.add(halo);
+        g.add(new THREE.PointLight(colorHex, 1.2, 16));
+        g.position.copy(pos);
+        scene.add(g);
+        tattooChests.push({ id, group: g, collected: state.tattoosUnlocked >= id });
+        if (state.tattoosUnlocked >= id) g.visible = false;
+      }
+      createTattooChest(new THREE.Vector3(-11, -5.2, 16), 0x22d3ee, 1);
+      createTattooChest(new THREE.Vector3(29, -6.2, -17), 0xe879f9, 2);
+
+      // ==========================================================
+      // ENTORNO ORGÁNICO: ARRECIFE, ARCO, BARCO, CUEVA MAZMORRA, PORTAL
+      // ==========================================================
+      const floorGeo = new THREE.PlaneGeometry(240, 240, 56, 56);
+      floorGeo.rotateX(-Math.PI / 2);
+      const fPos = floorGeo.attributes.position;
+      for (let i = 0; i < fPos.count; i++) {
+        const x = fPos.getX(i);
+        const z = fPos.getZ(i);
+        const h = Math.sin(x * 0.045) * Math.cos(z * 0.045) * 3.1 + Math.sin((x - z) * 0.09) * 1.1 - 11.5;
+        fPos.setY(i, h);
+      }
+      floorGeo.computeVertexNormals();
+      scene.add(new THREE.Mesh(floorGeo, new THREE.MeshStandardMaterial({ color: 0x07172e, roughness: 0.9, metalness: 0.06 })));
+
+      function createOrganicRock(radius, colorHex) {
+        const geo = new THREE.IcosahedronGeometry(radius, 2);
+        const p = geo.attributes.position;
+        for (let i = 0; i < p.count; i++) {
+          const vx = p.getX(i), vy = p.getY(i), vz = p.getZ(i);
+          const noise = 0.78 + 0.34 * Math.sin(vx * 1.9 + vy * 1.3) * Math.cos(vz * 1.7);
+          p.setXYZ(i, vx * noise * 1.15, vy * noise * 0.72, vz * noise);
+        }
+        geo.computeVertexNormals();
+        return new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.92, flatShading: true }));
+      }
+
+      function createBranchingCoral(colorHex) {
+        const group = new THREE.Group();
+        const mat = new THREE.MeshStandardMaterial({ color: colorHex, emissive: colorHex, emissiveIntensity: 0.48, roughness: 0.45 });
+        for (let b = 0; b < 5; b++) {
+          const h = 1.4 + Math.random() * 1.5;
+          const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.14, h, 6), mat);
+          const ang = (b / 5) * Math.PI * 2 + Math.random() * 0.4;
+          stem.position.set(Math.cos(ang) * 0.35, h * 0.45, Math.sin(ang) * 0.35);
+          stem.rotation.z = Math.cos(ang) * 0.42;
+          stem.rotation.x = Math.sin(ang) * 0.42;
+          group.add(stem);
+        }
+        return group;
+      }
+
+      const reefGroup = new THREE.Group();
+      const coralColors = [0x22d3ee, 0x818cf8, 0xc084fc, 0x2dd4bf];
+      for (let i = 0; i < 18; i++) {
+        const ang = (i / 18) * Math.PI * 2 + Math.random() * 0.25;
+        const dist = 7 + Math.random() * 20;
+        const rx = Math.cos(ang) * dist;
+        const rz = Math.sin(ang) * dist;
+        const rock = createOrganicRock(1.8 + Math.random() * 2.4, 0x0c1b33);
+        rock.position.set(rx, -10.8, rz);
+        reefGroup.add(rock);
+        if (i % 2 === 0) {
+          const coral = createBranchingCoral(coralColors[i % coralColors.length]);
+          coral.position.set(rx + (Math.random() - 0.5) * 1.4, -9.6, rz + (Math.random() - 0.5) * 1.4);
+          reefGroup.add(coral);
+        }
+      }
+
+      // Arco Natural de Piedra
+      const archCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-18, -11, 14),
+        new THREE.Vector3(-15, -2.5, 15.5),
+        new THREE.Vector3(-11, 1.2, 16),
+        new THREE.Vector3(-7, -2.5, 16.5),
+        new THREE.Vector3(-5, -11, 18)
+      ]);
+      reefGroup.add(new THREE.Mesh(
+        new THREE.TubeGeometry(archCurve, 28, 1.55, 8, false),
+        new THREE.MeshStandardMaterial({ color: 0x0d1f3a, roughness: 0.9, flatShading: true })
+      ));
+      scene.add(reefGroup);
+
+      // Entrada de la Cueva Subterránea / Mazmorra (arco oscuro con runas fucsia)
+      const caveGroup = new THREE.Group();
+      caveGroup.position.copy(ZONES.cave.pos);
+      caveGroup.rotation.y = -2.35;
+      const caveArch = new THREE.Mesh(
+        new THREE.TorusGeometry(4.8, 1.4, 10, 24, Math.PI),
+        new THREE.MeshStandardMaterial({ color: 0x0a1326, roughness: 0.92, flatShading: true })
+      );
+      caveGroup.add(caveArch);
+      const caveDepth = new THREE.Mesh(
+        new THREE.CircleGeometry(4.3, 24),
+        new THREE.MeshBasicMaterial({ color: 0x02040a, side: THREE.DoubleSide })
+      );
+      caveDepth.position.set(0, 1.2, -0.5);
+      caveGroup.add(caveDepth);
+      const caveRuneRing = new THREE.Mesh(
+        new THREE.TorusGeometry(4.2, 0.14, 10, 32, Math.PI),
+        new THREE.MeshStandardMaterial({ color: 0xe879f9, emissive: 0xd946ef, emissiveIntensity: 0.85 })
+      );
+      caveRuneRing.position.z = 0.8;
+      caveGroup.add(caveRuneRing);
+      caveGroup.add(new THREE.PointLight(0xd946ef, 1.4, 24));
+      scene.add(caveGroup);
+
+      // Algas, Medusas y Cardumen
+      const kelpList = [];
+      const kelpMat = new THREE.MeshStandardMaterial({ color: 0x0d4a58, roughness: 0.72 });
+      for (let i = 0; i < 34; i++) {
+        const kx = (Math.random() - 0.5) * 85;
+        const kz = (Math.random() - 0.5) * 85;
+        const h = 4 + Math.random() * 7.5;
+        const blade = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.14, h, 5), kelpMat);
+        blade.position.set(kx, -11 + h * 0.5, kz);
+        scene.add(blade);
+        kelpList.push({ mesh: blade, phase: Math.random() * Math.PI * 2 });
+      }
+
+      const jellyfishList = [];
+      for (let i = 0; i < 6; i++) {
+        const jGroup = new THREE.Group();
+        const jCol = i % 2 === 0 ? 0x38bdf8 : 0xc084fc;
+        const bellMat = new THREE.MeshStandardMaterial({ color: jCol, emissive: jCol, emissiveIntensity: 0.75, transparent: true, opacity: 0.62 });
+        jGroup.add(new THREE.Mesh(new THREE.SphereGeometry(0.85, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58), bellMat));
+        const jy = -1 + Math.random() * 9;
+        jGroup.position.set((Math.random() - 0.5) * 65, jy, -4 - Math.random() * 40);
+        scene.add(jGroup);
+        jellyfishList.push({ group: jGroup, baseY: jy, phase: Math.random() * Math.PI * 2 });
+      }
+
+      const fishSchool = [];
+      const fishGeo = new THREE.ConeGeometry(0.16, 0.74, 5);
+      fishGeo.rotateX(Math.PI / 2);
+      const fishMat = new THREE.MeshStandardMaterial({ color: 0x7dd3fc, emissive: 0x0ea5e9, emissiveIntensity: 0.72 });
+      for (let i = 0; i < 34; i++) {
+        const mesh = new THREE.Mesh(fishGeo, fishMat);
+        mesh.position.set(-10 + (Math.random() - 0.5) * 9, 2 + (Math.random() - 0.5) * 4, -8 + (Math.random() - 0.5) * 9);
+        scene.add(mesh);
+        fishSchool.push({ mesh, vel: new THREE.Vector3((Math.random() - 0.5) * 2, 0, (Math.random() - 0.5) * 2) });
+      }
+
+      // Barco Hundido esculpido
+      const shipGroup = new THREE.Group();
+      shipGroup.position.copy(ZONES.shipwreck.pos);
+      shipGroup.rotation.y = -0.72;
+      shipGroup.rotation.z = 0.12;
+
+      const hullMat = new THREE.MeshStandardMaterial({ color: 0x132033, roughness: 0.82, metalness: 0.35 });
+      const rustMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.9, metalness: 0.25 });
+      const hullShape = new THREE.Shape();
+      hullShape.moveTo(-8.5, -2.2);
+      hullShape.lineTo(5.8, -2.2);
+      hullShape.quadraticCurveTo(9.8, -0.8, 10.6, 2.2);
+      hullShape.lineTo(4.2, 2.0);
+      hullShape.lineTo(3.5, 2.7);
+      hullShape.lineTo(-8.2, 2.4);
+      hullShape.quadraticCurveTo(-9.2, 0.2, -8.5, -2.2);
+      const hullGeo = new THREE.ExtrudeGeometry(hullShape, { depth: 4.8, bevelEnabled: true, bevelThickness: 0.45, bevelSize: 0.35, bevelSegments: 3 });
+      hullGeo.center();
+      const hullMesh = new THREE.Mesh(hullGeo, hullMat);
+      hullMesh.position.set(0, -1.2, 0);
+      shipGroup.add(hullMesh);
+
+      const bridge = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 2.4, 3.2, 8), rustMat);
+      bridge.position.set(-3.2, 2.4, 0);
+      shipGroup.add(bridge);
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.2, 10.5, 8), rustMat);
+      mast.position.set(4.5, 4.6, 0);
+      mast.rotation.z = 0.24;
+      shipGroup.add(mast);
+
+      const hatchDoor = new THREE.Mesh(new THREE.BoxGeometry(2.8, 2.4, 0.35), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5, metalness: 0.65 }));
+      hatchDoor.position.set(1.5, -0.6, 2.85);
+      shipGroup.add(hatchDoor);
+      const hatchGlowLight = new THREE.PointLight(0x10b981, 0, 22);
+      hatchGlowLight.position.set(1.5, -0.6, 3.6);
+      shipGroup.add(hatchGlowLight);
+      const hatchBeam = new THREE.Mesh(
+        new THREE.ConeGeometry(2.2, 7.5, 16, 1, true),
+        new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false })
+      );
+      hatchBeam.rotation.x = Math.PI / 2;
+      hatchBeam.position.set(1.5, -0.6, 6.2);
+      shipGroup.add(hatchBeam);
+
+      const shipPlates = [];
+      ['I', 'II', 'III', 'IV'].forEach((label, idx) => {
+        const isSilent = label === 'III';
+        const pCanvas = document.createElement('canvas');
+        pCanvas.width = 128; pCanvas.height = 128;
+        const pCtx = pCanvas.getContext('2d');
+        pCtx.fillStyle = '#070d1a'; pCtx.fillRect(0, 0, 128, 128);
+        pCtx.strokeStyle = isSilent ? '#475569' : '#38bdf8'; pCtx.lineWidth = 6; pCtx.strokeRect(8, 8, 112, 112);
+        pCtx.fillStyle = isSilent ? '#64748b' : '#e0f2fe'; pCtx.font = 'bold 54px Inter, sans-serif';
+        pCtx.textAlign = 'center'; pCtx.textBaseline = 'middle'; pCtx.fillText(label, 64, 66);
+        const pMat = new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(pCanvas), emissive: isSilent ? 0x1e293b : 0x0ea5e9, emissiveIntensity: isSilent ? 0.08 : 0.95 });
+        const plate = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5), pMat);
+        plate.position.set(-5.2 + idx * 2.9, 0.85, 2.92);
+        shipGroup.add(plate);
+        shipPlates.push({ mesh: plate, mat: pMat, isSilent });
+      });
+      shipGroup.add(new THREE.PointLight(0x38bdf8, 1.4, 28));
+      scene.add(shipGroup);
+
+      // Portal de Anomalía
+      const portalGroup = new THREE.Group();
+      portalGroup.position.copy(ZONES.portal.pos);
+      portalGroup.rotation.y = 0.55;
+      const portalRingMat = new THREE.MeshStandardMaterial({ color: 0x1e1b4b, emissive: 0x6d28d9, emissiveIntensity: 0.45, roughness: 0.35, metalness: 0.5 });
+      const portalRing = new THREE.Mesh(new THREE.TorusGeometry(5.2, 0.52, 16, 48), portalRingMat);
+      portalGroup.add(portalRing);
+      const portalInnerRing = new THREE.Mesh(new THREE.TorusGeometry(4.1, 0.16, 12, 40), new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x22d3ee, emissiveIntensity: 0.35 }));
+      portalGroup.add(portalInnerRing);
+      const portalCoreMat = new THREE.MeshBasicMaterial({ color: 0x4c1d95, transparent: true, opacity: 0.2, side: THREE.DoubleSide });
+      portalGroup.add(new THREE.Mesh(new THREE.CircleGeometry(4.6, 36), portalCoreMat));
+      const portalLight = new THREE.PointLight(0xa855f7, 1.4, 30);
+      portalGroup.add(portalLight);
+      scene.add(portalGroup);
+
+      // Sonar 3D y Marcadores de Refugio
+      const sonarRingGeo = new THREE.RingGeometry(0.8, 1.3, 48);
+      sonarRingGeo.rotateX(-Math.PI / 2);
+      const sonarRingMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0, side: THREE.DoubleSide });
+      const sonarRing = new THREE.Mesh(sonarRingGeo, sonarRingMat);
+      scene.add(sonarRing);
+
+      function spawnRefugeMarker(pos) {
+        const g = new THREE.Group();
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.14, 12, 36), new THREE.MeshStandardMaterial({ color: 0x34d399, emissive: 0x10b981, emissiveIntensity: 0.9 }));
+        ring.rotation.x = Math.PI / 2;
+        g.add(ring);
+        const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.25, 6.2, 8), new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.34 }));
+        beacon.position.y = 3.1;
+        g.add(beacon);
+        g.position.set(pos.x, -9.2, pos.z);
+        scene.add(g);
+      }
+
+      // Plancton marino
+      const dustCount = 420;
+      const dustPos = new Float32Array(dustCount * 3);
+      for (let i = 0; i < dustCount; i++) {
+        dustPos[i * 3] = (Math.random() - 0.5) * 130;
+        dustPos[i * 3 + 1] = -10 + Math.random() * 24;
+        dustPos[i * 3 + 2] = (Math.random() - 0.5) * 130;
+      }
+      const dustGeo = new THREE.BufferGeometry();
+      dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+      const dustMat = new THREE.PointsMaterial({ color: 0x7dd3fc, size: 0.2, transparent: true, opacity: 0.5 });
+      scene.add(new THREE.Points(dustGeo, dustMat));
+
+      // ==========================================================
+      // CÁMARA ORBITAL
+      // ==========================================================
+      const orbit = { theta: 1.15, phi: 0.2, radius: 14.5, dragging: false, lastX: 0, lastY: 0 };
+      const domEl = renderer.domElement;
+      domEl.addEventListener('pointerdown', (e) => { if (state.fpv) return; orbit.dragging = true; orbit.lastX = e.clientX; orbit.lastY = e.clientY; });
+      window.addEventListener('pointermove', (e) => {
+        if (!orbit.dragging || state.fpv) return;
+        orbit.theta -= (e.clientX - orbit.lastX) * 0.007;
+        orbit.phi = Math.max(-0.55, Math.min(1.05, orbit.phi + (e.clientY - orbit.lastY) * 0.006));
+        orbit.lastX = e.clientX; orbit.lastY = e.clientY;
+      });
+      window.addEventListener('pointerup', () => { orbit.dragging = false; });
+      domEl.addEventListener('wheel', (e) => { if (!state.fpv) orbit.radius = Math.max(6.5, Math.min(26, orbit.radius + e.deltaY * 0.01)); }, { passive: true });
+
+      // ==========================================================
+      // HUD, DIÁLOGO PROACTIVO Y PROGRESIÓN REAL
+      // ==========================================================
+      const btnProactive = document.getElementById('btn-proactive-action');
+
+      function speakOrca(text, pillText, proactiveCmd, proactiveLabel) {
+        document.getElementById('orca-speaker').textContent = state.orcaName + ':';
+        document.getElementById('orca-message').textContent = text;
+        if (pillText) document.getElementById('ai-state-pill').textContent = pillText;
+        if (proactiveCmd) {
+          state.pendingProactiveCmd = proactiveCmd;
+          btnProactive.textContent = proactiveLabel || 'Ir a ver';
+          btnProactive.classList.remove('hidden');
+        } else {
+          state.pendingProactiveCmd = null;
+          btnProactive.classList.add('hidden');
+        }
+      }
+
+      btnProactive.addEventListener('click', () => {
+        if (state.pendingProactiveCmd) {
+          const cmd = state.pendingProactiveCmd;
+          btnProactive.classList.add('hidden');
+          handleNaturalCommand(cmd);
+        }
+      });
+
+      function refreshMainOrcaTexture() {
+        if (orca.bodyMat.map) orca.bodyMat.map.dispose();
+        orca.bodyMat.map = createOrcaSkinTexture(state.skin, state.tattoosUnlocked, true);
+        orca.bodyMat.needsUpdate = true;
+      }
+
+      function getFamiliarCount() {
+        return (state.familiars.octopus ? 1 : 0) + (state.familiars.manta ? 1 : 0);
+      }
+
+      function updateHud() {
+        const famCount = getFamiliarCount();
+        document.getElementById('orca-name-badge').textContent = state.orcaName.toUpperCase() + ' · MATRIARCA';
+        document.getElementById('refuge-count').textContent = String(state.refuges);
+        document.getElementById('difficulty-readout').textContent = 'Nv. ' + state.difficulty;
+        document.getElementById('energy-text').textContent = Math.round(state.energy) + '%';
+        document.getElementById('energy-bar').style.width = Math.max(5, Math.min(100, state.energy)) + '%';
+        document.getElementById('relics-text').textContent = String(state.relics);
+        document.getElementById('zone-readout').textContent = state.inAnomalyDimension ? 'Anomalía Abisal (Z2)' : state.currentZone;
+        document.getElementById('mode-badge').textContent = state.workerUrl ? 'NUBE IA' : 'LOCAL';
+        document.getElementById('familiars-text').textContent = famCount + ' / 2';
+        document.getElementById('tattoos-text').textContent = state.tattoosUnlocked + ' / 2';
+
+        const podCount = 1 + (state.podBonded ? 1 : 0) + (state.calfBorn ? 1 : 0);
+        document.getElementById('pod-status-text').textContent = state.calfBorn ? 'Manada (' + podCount + ')' : (state.podBonded ? 'Vínculo (2)' : 'Sola (1)');
+
+        const gestRow = document.getElementById('gestation-row');
+        if (state.podBonded && !state.calfBorn) {
+          gestRow.classList.remove('hidden');
+          gestRow.classList.add('flex');
+          const pct = Math.min(100, Math.round(state.gestationProgress));
+          document.getElementById('gestation-pct').textContent = pct + '%';
+          document.getElementById('gestation-bar').style.width = pct + '%';
+        } else {
+          gestRow.classList.add('hidden');
+          gestRow.classList.remove('flex');
+        }
+
+        // Actualizar requisitos de la Mazmorra
+        const reqPod = document.getElementById('req-pod');
+        const reqFam = document.getElementById('req-fam');
+        const reqTat = document.getElementById('req-tat');
+        reqPod.textContent = state.podBonded ? 'Listo ✓' : 'Pendiente';
+        reqPod.className = state.podBonded ? 'text-emerald-300 font-semibold' : 'text-rose-300 font-semibold';
+        reqFam.textContent = famCount >= 2 ? '2 / 2 ✓' : famCount + ' / 2';
+        reqFam.className = famCount >= 2 ? 'text-emerald-300 font-semibold' : 'text-rose-300 font-semibold';
+        reqTat.textContent = state.tattoosUnlocked >= 2 ? '2 / 2 ✓' : state.tattoosUnlocked + ' / 2';
+        reqTat.className = state.tattoosUnlocked >= 2 ? 'text-emerald-300 font-semibold' : 'text-rose-300 font-semibold';
+
+        const unlocked = state.podBonded && famCount >= 2 && state.tattoosUnlocked >= 2;
+        document.getElementById('dungeon-puzzle-box').classList.toggle('hidden', !unlocked);
+      }
+
+      function applyAnomalyVisuals(active) {
+        state.inAnomalyDimension = active;
+        if (active) {
+          scene.background.setHex(0x130729);
+          scene.fog.color.setHex(0x190936);
+          hemiLight.color.setHex(0x34d399);
+          moonLight.color.setHex(0xc084fc);
+          dustMat.color.setHex(0x34d399);
+          speakOrca('Cruzamos la grieta a la Anomalía Abisal (adelanto Zona 2). Cruza el portal otra vez para volver.', 'Dimensión Z2');
+        } else {
+          scene.background.setHex(0x04142b);
+          scene.fog.color.setHex(0x051833);
+          hemiLight.color.setHex(0x7dd3fc);
+          moonLight.color.setHex(0xbae6fd);
+          dustMat.color.setHex(0x7dd3fc);
+          speakOrca('De vuelta al océano principal.', 'Arrecife');
+        }
+        updateHud();
+      }
+
+      function activatePortalVisuals() {
+        portalRingMat.emissive.setHex(0x10b981);
+        portalRingMat.emissiveIntensity = 1.6;
+        portalCoreMat.color.setHex(0x10b981);
+        portalCoreMat.opacity = 0.62;
+        portalLight.color.setHex(0x34d399);
+        portalLight.intensity = 2.8;
+      }
+
+      function triggerSonar() {
+        state.sonarTimer = 2.6;
+        sonarRing.position.copy(orca.rig.position);
+        sonarRing.scale.set(1, 1, 1);
+        sonarRingMat.opacity = 0.85;
+        playSoftSonarSound();
+        const flash = document.getElementById('sonar-flash');
+        flash.classList.add('active');
+        setTimeout(() => flash.classList.remove('active'), 360);
+
+        const distShip = orca.rig.position.distanceTo(ZONES.shipwreck.pos);
+        if (distShip < 36) {
+          speakOrca('Eco limpio en el Barco Hundido: la Placa III está silenciosa. También detecto al Pulpo Kuro cerca del casco.', 'Sonar activo', 'abrir enigma', 'Abrir Enigma');
+        } else {
+          speakOrca('Sonar enviado: detecto otra orca al oeste, 2 cofres de tatuaje neón, 2 familiares y la Cueva Subterránea al sureste.', 'Sonar activo');
+        }
+      }
+
+      function establishRefuge() {
+        state.refuges += 1;
+        state.difficulty = 1 + state.refuges;
+        state.relics += 5;
+        spawnRefugeMarker(orca.rig.position);
+        persistState();
+        updateHud();
+        speakOrca('Refugio #' + state.refuges + ' asegurado en ' + state.currentZone + '. Dificultad escalada a Nivel ' + state.difficulty + '.', 'Refugio #' + state.refuges);
+      }
+
+      // ==========================================================
+      // COMANDOS NATURALES Y VOZ
+      // ==========================================================
+      async function handleNaturalCommand(rawText) {
+        const txt = (rawText || '').trim();
+        if (!txt) return;
+        const lower = txt.toLowerCase();
+        state.proactiveTimer = 20;
+
+        if (state.workerUrl && navigator.onLine) {
+          try {
+            const endpoint = state.workerUrl.replace(/\/+$/, '') + (state.workerUrl.includes('/api/orca-ai') ? '' : '/api/orca-ai');
+            const resp = await fetch(endpoint, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                command: txt,
+                orcaName: state.orcaName,
+                userName: state.userName,
+                userStory: state.userStory,
+                context: {
+                  zone: state.currentZone,
+                  podBonded: state.podBonded,
+                  familiars: getFamiliarCount(),
+                  tattoos: state.tattoosUnlocked,
+                  refuges: state.refuges,
+                  portalActive: state.portalActive
+                }
+              })
+            });
+            if (resp.ok) {
+              const data = await resp.json();
+              const actionMap = {
+                reef: 'arrecife', shipwreck: 'barco', portal: 'portal', mate: 'pareja',
+                familiar: 'familiar', chest: 'cofre', shark: 'tiburon', school: 'cardumen',
+                jump: 'salta', sonar: 'sonar', refuge: 'refugio', dungeon: 'mazmorra',
+                rally: 'llamar', disperse: 'espacio', left: 'izquierda', right: 'derecha',
+                turn: 'vuelta', fpv: 'primera'
+              };
+              if (data.action && actionMap[data.action]) {
+                runLocalAction(actionMap[data.action]);
+              }
+              if (data.reply) {
+                speakOrca(data.reply, data.pill || 'Nube IA');
+                return;
+              }
+            }
+          } catch (err) {}
+        }
+
+        if (lower.includes('abrir enigma')) {
+          modalEnigma.classList.remove('hidden');
+          modalEnigma.classList.add('flex');
+          return;
+        }
+        if (lower.includes('mazmorra') || lower.includes('cueva')) {
+          state.autoPilot = true;
+          state.targetPoint = ZONES.cave.pos.clone().add(new THREE.Vector3(-5, 3, -5));
+          state.targetLabel = 'Cueva Subterránea';
+          modalDungeon.classList.remove('hidden');
+          modalDungeon.classList.add('flex');
+          updateHud();
+          return;
+        }
+
+        if (lower.includes('pareja') || lower.includes('vinculo') || lower.includes('vínculo') || lower.includes('otra orca')) {
+          state.autoPilot = true;
+          state.huntingSchool = false;
+          state.breaching = false;
+          state.targetPoint = mateOrca.rig.position.clone();
+          state.targetLabel = 'Otra Orca';
+          speakOrca(state.podBonded ? 'Nado junto a mi pareja de manada.' : 'Voy hacia la otra orca para reconocernos y formar vínculo.', 'Vínculo');
+        } else if (lower.includes('llamar') || lower.includes('reunir') || lower.includes('protege')) {
+          state.podCommand = 'rally';
+          speakOrca(state.podBonded ? 'Llamado de manada enviado. Todos vienen a cerrar filas a mi lado.' : 'Aún no hemos formado vínculo con la otra orca. Vamos a buscarla primero.', 'Manada: Cerca');
+        } else if (lower.includes('espacio') || lower.includes('aleja') || lower.includes('dispers')) {
+          state.podCommand = 'disperse';
+          speakOrca('Manada dispersada en patrulla lejana. Tienes el mar despejado para explorar en calma.', 'Manada: Espacio');
+        } else if (lower.includes('familiar') || lower.includes('pulpo') || lower.includes('manta') || lower.includes('rescat')) {
+          state.autoPilot = true;
+          state.huntingSchool = false;
+          if (!state.familiars.manta) {
+            state.targetPoint = mantaGroup.position.clone();
+            state.targetLabel = 'Mantarraya Velo';
+            speakOrca('Voy a liberar a la Mantarraya Velo cerca del arco para vincularla como familiar.', 'Rescate Manta');
+          } else if (!state.familiars.octopus) {
+            state.targetPoint = octopusGroup.position.clone();
+            state.targetLabel = 'Pulpo Kuro';
+            speakOrca('Voy hacia el Barco Hundido para ayudar al Pulpo Kuro y sumar su habilidad de cerraduras.', 'Rescate Pulpo');
+          } else {
+            speakOrca('Ya tienes vinculados a tus 2 familiares: Pulpo Kuro y Mantarraya Velo.', 'Familiares 2/2');
+          }
+        } else if (lower.includes('cofre') || lower.includes('tatuaje') || lower.includes('neon') || lower.includes('neón')) {
+          const nextChest = tattooChests.find((c) => !c.collected);
+          if (nextChest) {
+            state.autoPilot = true;
+            state.huntingSchool = false;
+            state.targetPoint = nextChest.group.position.clone();
+            state.targetLabel = 'Cofre de Tatuaje Neón';
+            speakOrca('Rastreando energía bioluminiscente hacia el cofre del tatuaje neón.', 'Buscando Tatuaje');
+          } else {
+            speakOrca('Ya llevas ambos tatuajes neón activos sobre tu piel. Podemos entrar a la Mazmorra.', 'Tatuajes 2/2', 'mazmorra', 'Abrir Mazmorra');
+          }
+        } else if (lower.includes('tiburon') || lower.includes('tiburón') || lower.includes('ataca')) {
+          state.autoPilot = true;
+          state.podCommand = 'rally';
+          state.targetPoint = sharkGroup.position.clone();
+          state.targetLabel = 'Tiburón Abisal';
+          speakOrca('Las orcas no huimos de un tiburón. Voy directo a marcar territorio.', 'Intimidando');
+        } else if (lower.includes('salta') || lower.includes('superficie') || lower.includes('respir')) {
+          state.autoPilot = true;
+          state.breaching = true;
+          state.breachPhase = 0;
+          state.targetPoint = null;
+          speakOrca('Subiendo con impulso a la superficie.', 'Saltando');
+        } else if (lower.includes('barco') || lower.includes('hundido')) {
+          state.autoPilot = true;
+          state.targetPoint = ZONES.shipwreck.pos.clone().add(new THREE.Vector3(-4, 3.2, 10));
+          state.targetLabel = 'Barco Hundido';
+          speakOrca('Rumbo al Barco Hundido.', 'Hacia Barco');
+        } else if (lower.includes('portal') || lower.includes('grieta')) {
+          state.autoPilot = true;
+          state.targetPoint = state.portalActive ? ZONES.portal.pos.clone() : ZONES.portal.pos.clone().add(new THREE.Vector3(5, 2.5, 9));
+          state.targetLabel = 'Grieta del Portal';
+          speakOrca(state.portalActive ? 'Vamos directo a cruzar el portal.' : 'Vamos a la grieta; necesita el Enigma del barco para abrirse.', 'Hacia Portal');
+        } else if (lower.includes('arrecife') || lower.includes('arco')) {
+          state.autoPilot = true;
+          state.targetPoint = new THREE.Vector3(-11, -4.2, 16);
+          state.targetLabel = 'Arco del Arrecife';
+          speakOrca('Bajando a revisar el Arco del Arrecife.', 'Explorando');
+        } else if (lower.includes('cardumen') || lower.includes('caza') || lower.includes('comer')) {
+          state.autoPilot = true;
+          state.huntingSchool = true;
+          state.targetPoint = null;
+          speakOrca('Interceptando el cardumen para alimentar la manada.', 'Cazando');
+        } else if (lower.includes('izquierda')) {
+          state.autoPilot = false; state.targetPoint = null; orcaPhysics.yaw += 0.65;
+          speakOrca('Virando a babor.', 'Manual');
+        } else if (lower.includes('derecha')) {
+          state.autoPilot = false; state.targetPoint = null; orcaPhysics.yaw -= 0.65;
+          speakOrca('Virando a estribor.', 'Manual');
+        } else if (lower.includes('vuelta')) {
+          state.autoPilot = false; state.targetPoint = null; orcaPhysics.yaw += Math.PI;
+          speakOrca('Giro de 180 grados.', 'Maniobra');
+        } else if (lower.includes('sonar')) {
+          triggerSonar();
+        } else if (lower.includes('refugio')) {
+          establishRefuge();
+        } else if (lower.includes('primera') || lower.includes('ojos')) {
+          toggleFpv(true);
+        } else {
+          speakOrca('Puedo buscar pareja, rescatar familiares, buscar cofres de tatuaje, intimidar al tiburón, ir a la mazmorra o saltar.', 'Atenta');
+        }
+        document.getElementById('ctrl-auto').classList.toggle('active', state.autoPilot);
+      }
+
+      // Voz Web Speech API
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      let recognition = null;
+      let isListening = false;
+      function toggleMic() {
+        const btn = document.getElementById('btn-mic');
+        if (!SpeechRec) { speakOrca('Usa el cuadro de texto o los botones rápidos aquí.', 'Texto'); return; }
+        if (isListening && recognition) { recognition.stop(); return; }
+        try {
+          recognition = new SpeechRec();
+          recognition.lang = 'es-CL';
+          recognition.onstart = () => { isListening = true; btn.classList.add('mic-listening'); speakOrca('Te escucho...', 'Escuchando'); };
+          recognition.onresult = (e) => { const tr = e.results[0][0].transcript; document.getElementById('cmd-input').value = tr; handleNaturalCommand(tr); };
+          recognition.onerror = () => speakOrca('No capté audio. Puedes escribir abajo.', 'Listo');
+          recognition.onend = () => { isListening = false; btn.classList.remove('mic-listening'); };
+          recognition.start();
+        } catch (e) { speakOrca('Micrófono no disponible en esta vista.', 'Listo'); }
+      }
+
+      // ==========================================================
+      // BOTONES UI Y MODALES
+      // ==========================================================
+      function toggleFpv(forceVal) {
+        state.fpv = typeof forceVal === 'boolean' ? forceVal : !state.fpv;
+        orca.visualGroup.visible = !state.fpv;
+        document.getElementById('btn-fpv').classList.toggle('active', state.fpv);
+        document.getElementById('btn-fpv-label').textContent = state.fpv ? '3ra Persona' : 'Primera Orca';
+        document.getElementById('fpv-vignette').classList.toggle('visible', state.fpv);
+        document.getElementById('fpv-reticle').classList.toggle('hidden', !state.fpv);
+        document.getElementById('fpv-reticle').classList.toggle('flex', state.fpv);
+        if (!state.fpv) snapCameraToOrbit();
+      }
+
+      document.getElementById('btn-fpv').addEventListener('click', () => toggleFpv());
+      document.getElementById('btn-sonar').addEventListener('click', triggerSonar);
+      document.getElementById('btn-refuge').addEventListener('click', establishRefuge);
+      document.getElementById('btn-audio').addEventListener('click', toggleAudio);
+      document.getElementById('btn-mic').addEventListener('click', toggleMic);
+      document.getElementById('btn-call-pod').addEventListener('click', () => handleNaturalCommand('llamar manada'));
+      document.getElementById('btn-disperse-pod').addEventListener('click', () => handleNaturalCommand('espacio'));
+
+      document.getElementById('cmd-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const inp = document.getElementById('cmd-input');
+        handleNaturalCommand(inp.value);
+        inp.value = '';
+      });
+
+      document.querySelectorAll('.quick-cmd').forEach((btn) => {
+        btn.addEventListener('click', () => handleNaturalCommand(btn.dataset.cmd));
+      });
+
+      function bindHold(id, onDown, onUp) {
+        const el = document.getElementById(id);
+        el.addEventListener('pointerdown', (e) => { e.preventDefault(); onDown(); });
+        el.addEventListener('pointerup', onUp);
+        el.addEventListener('pointerleave', onUp);
+      }
+      bindHold('ctrl-left', () => { state.autoPilot = false; state.manualTurn = 1; document.getElementById('ctrl-auto').classList.remove('active'); }, () => { state.manualTurn = 0; });
+      bindHold('ctrl-right', () => { state.autoPilot = false; state.manualTurn = -1; document.getElementById('ctrl-auto').classList.remove('active'); }, () => { state.manualTurn = 0; });
+      bindHold('ctrl-up', () => { state.manualBoost = true; }, () => { state.manualBoost = false; });
+      document.getElementById('ctrl-turn').addEventListener('click', () => { state.autoPilot = false; state.targetPoint = null; orcaPhysics.yaw += Math.PI; });
+      document.getElementById('ctrl-auto').addEventListener('click', () => {
+        state.autoPilot = !state.autoPilot;
+        document.getElementById('ctrl-auto').classList.toggle('active', state.autoPilot);
+      });
+
+      const keys = {};
+      window.addEventListener('keydown', (e) => {
+        if (document.activeElement && (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA')) return;
+        keys[e.code] = true;
+        if (e.code === 'Space') { e.preventDefault(); triggerSonar(); }
+        if (e.code === 'KeyV') toggleFpv();
+      });
+      window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+      // Modal Mazmorra + Minijuego de Física Real (Presión Hidráulica a 40m = 5.0 ATM)
+      const modalDungeon = document.getElementById('modal-dungeon');
+      const dungeonFeedback = document.getElementById('dungeon-feedback');
+      const vA = document.getElementById('valve-a');
+      const vB = document.getElementById('valve-b');
+      const vC = document.getElementById('valve-c');
+
+      function updateValvesDisplay() {
+        const a = parseFloat(vA.value);
+        const b = parseFloat(vB.value);
+        const c = parseFloat(vC.value);
+        document.getElementById('val-a-lbl').textContent = a.toFixed(1) + ' ATM';
+        document.getElementById('val-b-lbl').textContent = b.toFixed(1) + ' ATM';
+        document.getElementById('val-c-lbl').textContent = c.toFixed(1) + ' ATM';
+        document.getElementById('pressure-total').textContent = (a + b + c).toFixed(1) + ' ATM';
+      }
+      [vA, vB, vC].forEach((sl) => sl.addEventListener('input', updateValvesDisplay));
+      updateValvesDisplay();
+
+      document.getElementById('btn-dungeon').addEventListener('click', () => {
+        updateHud();
+        modalDungeon.classList.remove('hidden');
+        modalDungeon.classList.add('flex');
+      });
+      document.getElementById('close-dungeon').addEventListener('click', () => {
+        modalDungeon.classList.add('hidden');
+        modalDungeon.classList.remove('flex');
+      });
+
+      document.getElementById('btn-test-pressure').addEventListener('click', () => {
+        const total = parseFloat(vA.value) + parseFloat(vB.value) + parseFloat(vC.value);
+        dungeonFeedback.classList.remove('hidden', 'bg-rose-950/70', 'text-rose-200', 'bg-emerald-950/70', 'text-emerald-200');
+        if (Math.abs(total - 5.0) < 0.01) {
+          state.dungeonCleared = true;
+          state.relics += 50;
+          state.difficulty += 1;
+          persistState();
+          updateHud();
+          dungeonFeedback.classList.add('bg-emerald-950/70', 'text-emerald-200');
+          dungeonFeedback.textContent = '¡Compuerta equilibrada a 5.0 ATM reales (1 ATM aire + 4 ATM por 40m de agua)! Cofre de la Mazmorra abierto (+50 reliquias).';
+          speakOrca('Física perfecta. Abriste el Nivel 1 de la Mazmorra Subterránea con ayuda de tus familiares y tatuajes.', 'Mazmorra Nv.1 ✓');
+        } else {
+          dungeonFeedback.classList.add('bg-rose-950/70', 'text-rose-200');
+          dungeonFeedback.textContent = total < 5.0
+            ? 'Presión insuficiente (' + total.toFixed(1) + ' ATM). Recuerda sumar la atmósfera de la superficie + 1 ATM por cada 10 metros.'
+            : 'Sobrepasaste la presión (' + total.toFixed(1) + ' ATM). Baja las válvulas para igualar exactamente 40 metros.';
+        }
+      });
+
+      // Modal Enigma #1
+      const modalEnigma = document.getElementById('modal-enigma');
+      const enigmaFeedback = document.getElementById('enigma-feedback');
+      document.getElementById('btn-enigma').addEventListener('click', () => { modalEnigma.classList.remove('hidden'); modalEnigma.classList.add('flex'); });
+      document.getElementById('close-enigma').addEventListener('click', () => { modalEnigma.classList.add('hidden'); modalEnigma.classList.remove('flex'); });
+
+      document.querySelectorAll('.enigma-choice').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const pick = btn.dataset.choice;
+          enigmaFeedback.classList.remove('hidden', 'bg-rose-950/70', 'text-rose-200', 'bg-emerald-950/70', 'text-emerald-200');
+          if (pick === 'III') {
+            state.enigmaSolved = true;
+            state.portalActive = true;
+            state.relics += 25;
+            persistState();
+            updateHud();
+            activatePortalVisuals();
+            enigmaFeedback.classList.add('bg-emerald-950/70', 'text-emerald-200');
+            enigmaFeedback.textContent = 'Compuerta abierta (+25 reliquias). Portal activado.';
+            setTimeout(() => {
+              modalEnigma.classList.add('hidden');
+              modalEnigma.classList.remove('flex');
+              speakOrca('Compuerta del barco abierta y Portal activo.', 'Portal activo', 'busca el portal', 'Cruzar Portal');
+            }, 1000);
+          } else {
+            enigmaFeedback.classList.add('bg-rose-950/70', 'text-rose-200');
+            enigmaFeedback.textContent = 'Trampa: la Placa ' + pick + ' brilla para distraer. Mira cuál está silenciosa.';
+          }
+        });
+      });
+
+      // Modal Tu Historia
+      const modalStory = document.getElementById('modal-story');
+      document.getElementById('btn-story').addEventListener('click', () => {
+        document.getElementById('input-user-name').value = state.userName;
+        document.getElementById('input-orca-name').value = state.orcaName;
+        document.getElementById('input-story-text').value = state.userStory;
+        document.getElementById('input-worker-url').value = state.workerUrl;
+        modalStory.classList.remove('hidden');
+        modalStory.classList.add('flex');
+      });
+      document.getElementById('close-story').addEventListener('click', () => { modalStory.classList.add('hidden'); modalStory.classList.remove('flex'); });
+
+      function applySkin(skinId) {
+        state.skin = skinId;
+        refreshMainOrcaTexture();
+        document.querySelectorAll('.skin-btn').forEach((b) => b.classList.toggle('active', b.dataset.skin === skinId));
+      }
+      document.querySelectorAll('.skin-btn').forEach((btn) => btn.addEventListener('click', () => applySkin(btn.dataset.skin)));
+
+      document.getElementById('btn-save-story').addEventListener('click', () => {
+        state.userName = document.getElementById('input-user-name').value.trim();
+        state.orcaName = document.getElementById('input-orca-name').value.trim() || 'Nyx';
+        state.userStory = document.getElementById('input-story-text').value.trim();
+        state.workerUrl = document.getElementById('input-worker-url').value.trim();
+        persistState();
+        updateHud();
+        modalStory.classList.add('hidden');
+        modalStory.classList.remove('flex');
+        speakOrca('Perfil guardado. La marca "P" y tus tatuajes neón siguen intactos.', 'Personalizada');
+      });
+
+      applySkin(state.skin);
+      if (state.portalActive) { activatePortalVisuals(); state.hatchOpenProgress = 1; }
+      updateHud();
+
+      // ==========================================================
+      // BUCLE PRINCIPAL 60 FPS (MANADA, FAMILIARES, TIBURÓN, COFRES)
+      // ==========================================================
+      const clock = new THREE.Clock();
+      let wanderAngle = 0;
+
+      function snapCameraToOrbit() {
+        const cx = orca.rig.position.x + Math.sin(orbit.theta) * Math.cos(orbit.phi) * orbit.radius;
+        const cy = orca.rig.position.y + Math.sin(orbit.phi) * orbit.radius + 1.4;
+        const cz = orca.rig.position.z + Math.cos(orbit.theta) * Math.cos(orbit.phi) * orbit.radius;
+        camera.position.set(cx, cy, cz);
+        camera.lookAt(orca.rig.position.x, orca.rig.position.y + 0.4, orca.rig.position.z);
+      }
+
+      function animateOrcaMesh(rigObj, phase) {
+        const posAttr = rigObj.bodyGeo.attributes.position;
+        for (let i = 0; i < rigObj.baseCoords.length; i++) {
+          const b = rigObj.baseCoords[i];
+          const flex = Math.max(0, (b.t - 0.22) / 0.78);
+          posAttr.setY(i, b.y + Math.sin(phase - b.t * 4.4) * (flex * flex) * 0.58);
+        }
+        posAttr.needsUpdate = true;
+        rigObj.flukeGroup.position.y = -0.05 + Math.sin(phase - 4.4) * 0.58;
+        rigObj.flukeGroup.rotation.x = Math.cos(phase - 4.4) * 0.34;
+      }
+
+      function animate() {
+        requestAnimationFrame(animate);
+        const dt = Math.min(clock.getDelta(), 0.05);
+        const elapsed = clock.getElapsedTime();
+
+        // 1. Llamado proactivo según lo que le falte para abrir la Mazmorra
+        state.proactiveTimer -= dt;
+        if (state.proactiveTimer <= 0 && state.autoPilot && !state.targetPoint && !state.breaching) {
+          state.proactiveTimer = 19;
+          if (!state.podBonded) {
+            speakOrca('Escucho el canto de otra orca cerca del arrecife. ¿Vamos a reconocernos y formar vínculo?', 'Te llama', 'busca pareja', 'Buscar pareja');
+          } else if (getFamiliarCount() < 2) {
+            speakOrca('Detecto un animal atrapado pidiendo ayuda. Necesitamos 2 familiares para la Mazmorra.', 'Te llama', 'ayuda familiar', 'Rescatar');
+          } else if (state.tattoosUnlocked < 2) {
+            speakOrca('Brilla un cofre bioluminiscente en el fondo. Es un tatuaje neón para iluminar cuevas oscuras.', 'Te llama', 'busca cofre tatuaje', 'Ir al cofre');
+          } else if (!state.dungeonCleared) {
+            speakOrca('Ya tenemos manada, 2 familiares y 2 tatuajes neón. Podemos descender a la Mazmorra Subterránea.', 'Lista ✓', 'mazmorra', 'Entrar Mazmorra');
+          }
+        }
+
+        // 2. Movimiento de la Orca Principal
+        let turnInput = state.manualTurn;
+        if (keys['ArrowLeft'] || keys['KeyA']) { state.autoPilot = false; turnInput = 1; }
+        if (keys['ArrowRight'] || keys['KeyD']) { state.autoPilot = false; turnInput = -1; }
+        const boost = state.manualBoost || keys['ArrowUp'] || keys['KeyW'];
+        let targetSpeed = boost ? 7.8 : 4.5;
+        let desiredPitch = 0;
+
+        if (state.breaching) {
+          state.breachPhase += dt * 0.65;
+          const targetY = 1.5 + Math.sin(state.breachPhase * Math.PI) * 12.2;
+          desiredPitch = -Math.cos(state.breachPhase * Math.PI) * 0.55;
+          orca.rig.position.y += (targetY - orca.rig.position.y) * dt * 3.5;
+          targetSpeed = 7.4;
+          if (state.breachPhase >= 1) state.breaching = false;
+        } else if (state.huntingSchool) {
+          const avg = new THREE.Vector3();
+          for (let i = 0; i < fishSchool.length; i++) avg.add(fishSchool[i].mesh.position);
+          avg.divideScalar(fishSchool.length);
+          const toSchool = avg.clone().sub(orca.rig.position);
+          const desiredYaw = Math.atan2(toSchool.x, toSchool.z);
+          let diff = desiredYaw - orcaPhysics.yaw;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          orcaPhysics.yaw += diff * dt * 2.8;
+          orca.rig.position.y += (avg.y - orca.rig.position.y) * dt * 2.0;
+          targetSpeed = 7.0;
+          if (toSchool.length() < 4.5) {
+            state.energy = Math.min(100, state.energy + 16);
+            if (state.podBonded && !state.calfBorn) state.gestationProgress = Math.min(100, state.gestationProgress + 28);
+            state.huntingSchool = false;
+            speakOrca('Energía recargada. Eso ayuda a fortalecer el vínculo y la gestación.', 'Alimentada');
+            updateHud();
+          }
+        } else if (state.targetPoint && state.autoPilot) {
+          const toTarget = state.targetPoint.clone().sub(orca.rig.position);
+          const desiredYaw = Math.atan2(toTarget.x, toTarget.z);
+          let diff = desiredYaw - orcaPhysics.yaw;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          orcaPhysics.yaw += diff * dt * 2.3;
+          const dy = state.targetPoint.y - orca.rig.position.y;
+          orca.rig.position.y += dy * dt * 1.5;
+          desiredPitch = Math.max(-0.4, Math.min(0.4, -dy * 0.09));
+          targetSpeed = 6.4;
+          if (toTarget.length() < 4.8) state.targetPoint = null;
+        } else if (state.autoPilot) {
+          wanderAngle += dt * 0.32;
+          orcaPhysics.yaw += Math.sin(wanderAngle) * dt * 0.44;
+          const dy = (1.2 + Math.sin(elapsed * 0.6) * 2.6) - orca.rig.position.y;
+          orca.rig.position.y += dy * dt * 1.0;
+          desiredPitch = Math.max(-0.32, Math.min(0.32, -dy * 0.08));
+        } else {
+          orcaPhysics.yaw += turnInput * dt * 1.85;
+        }
+
+        orcaPhysics.speed += (targetSpeed - orcaPhysics.speed) * dt * 3.0;
+        orca.rig.position.addScaledVector(new THREE.Vector3(Math.sin(orcaPhysics.yaw), 0, Math.cos(orcaPhysics.yaw)), orcaPhysics.speed * dt);
+        if (Math.hypot(orca.rig.position.x, orca.rig.position.z) > 66) {
+          const backYaw = Math.atan2(-orca.rig.position.x, -orca.rig.position.z);
+          let d = backYaw - orcaPhysics.yaw;
+          while (d > Math.PI) d -= Math.PI * 2;
+          while (d < -Math.PI) d += Math.PI * 2;
+          orcaPhysics.yaw += d * dt * 2.5;
+        }
+        orca.rig.position.y = Math.max(-7.8, Math.min(13.8, orca.rig.position.y));
+        orcaPhysics.roll += (-turnInput * 0.3 - orcaPhysics.roll) * dt * 4;
+        orcaPhysics.pitch += (desiredPitch - orcaPhysics.pitch) * dt * 3.5;
+        orca.rig.rotation.set(orcaPhysics.pitch, orcaPhysics.yaw, orcaPhysics.roll);
+
+        orcaPhysics.swimPhase += dt * (2.8 + orcaPhysics.speed * 0.45);
+        animateOrcaMesh(orca, orcaPhysics.swimPhase);
+
+        // 3. Interacción con Pareja, Gestación Realista y Nacimiento de Cría
+        if (!state.podBonded) {
+          const mateTarget = new THREE.Vector3(-20 + Math.cos(elapsed * 0.25) * 8, 1.5, 6 + Math.sin(elapsed * 0.25) * 8);
+          mateOrca.rig.position.lerp(mateTarget, dt * 0.6);
+          mateOrca.rig.lookAt(mateTarget);
+          if (orca.rig.position.distanceTo(mateOrca.rig.position) < 6.8) {
+            state.podBonded = true;
+            state.gestationProgress = 18;
+            persistState();
+            updateHud();
+            speakOrca('Vínculo formado. Ahora somos manada y comenzó la gestación natural; él patrullará y nos defenderá mientras cuidamos la energía.', 'Vínculo ✓');
+          }
+        } else {
+          // Progreso gradual de gestación (15-20s en la maqueta para probarlo rápido)
+          if (!state.calfBorn) {
+            state.gestationProgress += dt * 4.5;
+            if (state.gestationProgress >= 100) {
+              state.gestationProgress = 100;
+              state.calfBorn = true;
+              calfOrca.rig.visible = true;
+              calfOrca.rig.position.copy(orca.rig.position).add(new THREE.Vector3(-3, -0.5, -2));
+              persistState();
+              speakOrca('Nació tu cría de orca. Ya tienes una manada real nadando contigo (usa "Llamar" o "Espacio" cuando quieras).', 'Manada (3)');
+            }
+            updateHud();
+          }
+
+          // Posición autónoma de la manada (sin estorbar la pantalla salvo cuando llamas)
+          const podDist = state.podCommand === 'rally' ? 6.5 : (state.podCommand === 'disperse' ? 28 : 15);
+          const mateDesired = orca.rig.position.clone().add(new THREE.Vector3(Math.cos(elapsed * 0.4) * podDist, 0.4, Math.sin(elapsed * 0.4) * podDist));
+          mateOrca.rig.position.lerp(mateDesired, dt * 1.4);
+          mateOrca.rig.lookAt(mateDesired);
+
+          if (state.calfBorn) {
+            const calfDesired = orca.rig.position.clone().add(new THREE.Vector3(-Math.cos(elapsed * 0.6) * (podDist * 0.55), -0.4, -Math.sin(elapsed * 0.6) * (podDist * 0.55)));
+            calfOrca.rig.position.lerp(calfDesired, dt * 1.8);
+            calfOrca.rig.lookAt(calfDesired);
+            animateOrcaMesh(calfOrca, orcaPhysics.swimPhase * 1.25 + 1.2);
+          }
+        }
+        animateOrcaMesh(mateOrca, orcaPhysics.swimPhase * 0.92 + 0.7);
+
+        // 4. Tiburón Abisal (huye cuando la orca o la manada se acerca a marcar territorio)
+        if (sharkFleeTimer > 0) {
+          sharkFleeTimer -= dt;
+          const away = sharkGroup.position.clone().sub(orca.rig.position).normalize();
+          sharkGroup.position.addScaledVector(away, dt * 11);
+          sharkGroup.lookAt(sharkGroup.position.clone().add(away));
+        } else {
+          const sTarget = new THREE.Vector3(24 + Math.cos(elapsed * 0.35) * 14, -2.5, 16 + Math.sin(elapsed * 0.35) * 14);
+          sharkGroup.position.lerp(sTarget, dt * 0.9);
+          sharkGroup.lookAt(sTarget);
+          if (orca.rig.position.distanceTo(sharkGroup.position) < 9.5) {
+            sharkFleeTimer = 4.5;
+            state.relics += 8;
+            updateHud();
+            speakOrca(state.podBonded ? 'La manada cerró filas y el tiburón huyó de inmediato (+8 reliquias).' : 'Tiburón intimidado. Las orcas mandamos aquí (+8 reliquias).', 'Territorio limpio');
+          }
+        }
+
+        // 5. Rescate y seguimiento de los 2 Familiares
+        if (!state.familiars.octopus) {
+          octopusGroup.position.y = -5.0 + Math.sin(elapsed * 2) * 0.4;
+          if (orca.rig.position.distanceTo(octopusGroup.position) < 6.5) {
+            state.familiars.octopus = true;
+            persistState();
+            updateHud();
+            speakOrca('Pulpo Kuro vinculado como Familiar #1 (Habilidad: Abrir Cerraduras y Válvulas en Mazmorras).', 'Familiar 1/2');
+          }
+        } else {
+          const targetO = orca.rig.position.clone().add(new THREE.Vector3(4.5, -1.6, -3.5));
+          octopusGroup.position.lerp(targetO, dt * 1.8);
+        }
+
+        if (!state.familiars.manta) {
+          mantaGroup.position.y = -2.5 + Math.sin(elapsed * 1.8) * 0.5;
+          if (orca.rig.position.distanceTo(mantaGroup.position) < 6.5) {
+            state.familiars.manta = true;
+            persistState();
+            updateHud();
+            speakOrca('Mantarraya Velo vinculada como Familiar #2 (Habilidad: Visión de Túneles Subterráneos).', 'Familiar 2/2');
+          }
+        } else {
+          const targetM = orca.rig.position.clone().add(new THREE.Vector3(-5.2, 1.4, -2.5));
+          mantaGroup.position.lerp(targetM, dt * 1.8);
+          mantaGroup.lookAt(orca.rig.position);
+        }
+
+        // 6. Cofres de Tatuaje Neón
+        tattooChests.forEach((c) => {
+          if (!c.collected) {
+            c.group.rotation.y = elapsed * 1.4;
+            if (orca.rig.position.distanceTo(c.group.position) < 6.0) {
+              c.collected = true;
+              c.group.visible = false;
+              state.tattoosUnlocked = Math.min(2, state.tattoosUnlocked + 1);
+              refreshMainOrcaTexture();
+              persistState();
+              updateHud();
+              speakOrca(
+                state.tattoosUnlocked === 1
+                  ? 'Tatuaje Neón #1 (Cian) grabado sobre tu piel natural. Te falta 1 tatuaje más para iluminar la Mazmorra.'
+                  : 'Tatuaje Neón #2 (Violeta + contorno "P") activado. Ya brillas en la oscuridad para entrar a la Mazmorra.',
+                'Tatuaje ' + state.tattoosUnlocked + '/2'
+              );
+            }
+          }
+        });
+
+        // 7. Compuerta Barco, Portal, Cardumen, Entorno
+        if (state.enigmaSolved && state.hatchOpenProgress < 1) state.hatchOpenProgress = Math.min(1, state.hatchOpenProgress + dt * 0.6);
+        hatchDoor.position.x = 1.5 - state.hatchOpenProgress * 2.3;
+        hatchGlowLight.intensity = state.hatchOpenProgress * 2.6;
+        hatchBeam.material.opacity = state.hatchOpenProgress * 0.22;
+
+        if (state.portalCooldown > 0) state.portalCooldown -= dt;
+        const dPort = orca.rig.position.distanceTo(ZONES.portal.pos);
+        if (state.portalActive && dPort < 5.5 && state.portalCooldown <= 0) {
+          state.portalCooldown = 6.0;
+          applyAnomalyVisuals(!state.inAnomalyDimension);
+        }
+
+        const dShip = orca.rig.position.distanceTo(ZONES.shipwreck.pos);
+        const dCave = orca.rig.position.distanceTo(ZONES.cave.pos);
+        const newZone = dCave < 20 ? 'Cueva Subterránea' : (dShip < 24 ? 'Barco Hundido' : (dPort < 24 ? 'Grieta del Portal' : 'Arrecife Profundo'));
+        if (newZone !== state.currentZone) { state.currentZone = newZone; updateHud(); }
+        document.getElementById('depth-text').textContent = Math.max(0, Math.round((14.5 - orca.rig.position.y) * 2.4)) + 'm';
+
+        for (let i = 0; i < fishSchool.length; i++) {
+          const f = fishSchool[i];
+          const pT = new THREE.Vector3(Math.cos(elapsed * 0.2) * 18, 1.5 + Math.sin(elapsed * 0.35) * 2.6, Math.sin(elapsed * 0.2) * 18 - 8);
+          f.vel.add(pT.sub(f.mesh.position).multiplyScalar(0.016));
+          const away = f.mesh.position.clone().sub(orca.rig.position);
+          if (away.length() < 9.5) f.vel.add(away.normalize().multiplyScalar(0.38));
+          f.vel.clampLength(1.8, 5.5);
+          f.mesh.position.addScaledVector(f.vel, dt);
+          f.mesh.lookAt(f.mesh.position.clone().add(f.vel));
+        }
+
+        for (let i = 0; i < jellyfishList.length; i++) {
+          jellyfishList[i].group.position.y = jellyfishList[i].baseY + Math.sin(elapsed * 0.9 + jellyfishList[i].phase) * 1.2;
+        }
+        for (let i = 0; i < kelpList.length; i++) {
+          kelpList[i].mesh.rotation.z = Math.sin(elapsed * 0.8 + kelpList[i].phase) * 0.13;
+        }
+        portalRing.rotation.z = elapsed * (state.portalActive ? 0.75 : 0.16);
+        portalInnerRing.rotation.z = -elapsed * (state.portalActive ? 1.2 : 0.25);
+
+        if (state.sonarTimer > 0) {
+          state.sonarTimer -= dt;
+          const p = 1 - state.sonarTimer / 2.6;
+          sonarRing.scale.set(1 + p * 44, 1 + p * 44, 1);
+          sonarRingMat.opacity = Math.max(0, (1 - p) * 0.78);
+        }
+
+        shipPlates.forEach((p, idx) => { if (!p.isSilent) p.mat.emissiveIntensity = 0.65 + Math.sin(elapsed * 3.1 + idx) * 0.3; });
+
+        // Cámara
+        if (state.fpv) {
+          const frontPos = new THREE.Vector3(0, 0.35, 4.9).applyEuler(orca.rig.rotation).add(orca.rig.position);
+          const lookAtPos = new THREE.Vector3(0, -0.4, 24).applyEuler(orca.rig.rotation).add(orca.rig.position);
+          camera.position.copy(frontPos);
+          camera.lookAt(lookAtPos);
+          const deg = Math.round(((orcaPhysics.yaw * 180 / Math.PI) % 360 + 360) % 360);
+          document.getElementById('fpv-heading').textContent = 'RUMBO ' + String(deg).padStart(3, '0') + '°';
+        } else {
+          const cx = orca.rig.position.x + Math.sin(orbit.theta) * Math.cos(orbit.phi) * orbit.radius;
+          const cy = orca.rig.position.y + Math.sin(orbit.phi) * orbit.radius + 1.4;
+          const cz = orca.rig.position.z + Math.cos(orbit.theta) * Math.cos(orbit.phi) * orbit.radius;
+          camera.position.lerp(new THREE.Vector3(cx, cy, cz), 0.12);
+          camera.lookAt(orca.rig.position.x, orca.rig.position.y + 0.4, orca.rig.position.z);
+        }
+
+        renderer.render(scene, camera);
+      }
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      function runLocalAction(keyword) {
+        if (keyword === 'sonar') triggerSonar();
+        else if (keyword === 'refugio') establishRefuge();
+        else if (keyword === 'primera') toggleFpv(true);
+        else if (keyword === 'llamar') state.podCommand = 'rally';
+        else if (keyword === 'espacio') state.podCommand = 'disperse';
+        else if (keyword === 'salta') { state.autoPilot = true; state.breaching = true; state.breachPhase = 0; }
+        else if (keyword === 'pareja') { state.autoPilot = true; state.targetPoint = mateOrca.rig.position.clone(); }
+        else if (keyword === 'barco') { state.autoPilot = true; state.targetPoint = ZONES.shipwreck.pos.clone().add(new THREE.Vector3(-4, 3.2, 10)); }
+        else if (keyword === 'portal') { state.autoPilot = true; state.targetPoint = ZONES.portal.pos.clone(); }
+        else if (keyword === 'arrecife') { state.autoPilot = true; state.targetPoint = new THREE.Vector3(-11, -4.2, 16); }
+        else if (keyword === 'cardumen') { state.autoPilot = true; state.huntingSchool = true; }
+        else if (keyword === 'tiburon') { state.autoPilot = true; state.podCommand = 'rally'; state.targetPoint = sharkGroup.position.clone(); }
+        else if (keyword === 'izquierda') { state.autoPilot = false; orcaPhysics.yaw += 0.65; }
+        else if (keyword === 'derecha') { state.autoPilot = false; orcaPhysics.yaw -= 0.65; }
+        else if (keyword === 'vuelta') { state.autoPilot = false; orcaPhysics.yaw += Math.PI; }
+      }
+
+      function syncConnectionBadge() {
+        const badge = document.getElementById('mode-badge');
+        if (!navigator.onLine) {
+          badge.textContent = 'OFFLINE LOCAL';
+        } else {
+          badge.textContent = state.workerUrl ? 'NUBE IA' : 'LOCAL';
+        }
+      }
+      window.addEventListener('online', syncConnectionBadge);
+      window.addEventListener('offline', syncConnectionBadge);
+      syncConnectionBadge();
+
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('./sw.js').catch(() => {});
+        });
+      }
+
+      snapCameraToOrbit();
+      window.onload = () => {
+        snapCameraToOrbit();
+        animate();
+      };
+    })();
+  </script>
+</body>
+</html>
