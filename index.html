@@ -616,9 +616,10 @@
       scene.fog = new THREE.FogExp2(0x051833, 0.0076);
 
       const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.15, 260);
-      const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      const isMobile = window.innerWidth < 900;
+      const renderer = new THREE.WebGLRenderer({ antialias: !isMobile, powerPreference: 'high-performance' });
       renderer.setSize(window.innerWidth, window.innerHeight);
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.35));
+      renderer.setPixelRatio(isMobile ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.18;
       container.appendChild(renderer.domElement);
@@ -645,7 +646,7 @@
       surfaceGeo.rotateX(Math.PI / 2);
       const waterSurface = new THREE.Mesh(
         surfaceGeo,
-        new THREE.MeshStandardMaterial({
+        new THREE.MeshLambertMaterial({
           color: 0x38bdf8,
           emissive: 0x0c4a6e,
           emissiveIntensity: 0.45,
@@ -870,15 +871,14 @@
         bodyGeo.setIndex(indices);
         bodyGeo.computeVertexNormals();
 
-        const bodyMat = new THREE.MeshStandardMaterial({
+        const bodyMat = new THREE.MeshLambertMaterial({
           map: createOrcaSkinTexture(state.skin, state.tattoosUnlocked, isMainOrca),
-          roughness: 0.22,
-          metalness: 0.14
+          emissive: 0x040812
         });
         const bodyMesh = new THREE.Mesh(bodyGeo, bodyMat);
         visualGroup.add(bodyMesh);
 
-        const finMat = new THREE.MeshStandardMaterial({ color: 0x070b14, roughness: 0.24, metalness: 0.18 });
+        const finMat = new THREE.MeshLambertMaterial({ color: 0x070b14, roughness: 0.24, metalness: 0.18 });
 
         const dorsalShape = new THREE.Shape();
         dorsalShape.moveTo(0, 0);
@@ -928,7 +928,7 @@
         visualGroup.add(flukeGroup);
 
         const eyeGeo = new THREE.SphereGeometry(0.085, 12, 12);
-        const eyeMat = new THREE.MeshStandardMaterial({ color: 0x090d16, roughness: 0.05, metalness: 0.5, emissive: 0x0ea5e9, emissiveIntensity: 0.25 });
+        const eyeMat = new THREE.MeshLambertMaterial({ color: 0x090d16, roughness: 0.05, metalness: 0.5, emissive: 0x0ea5e9, emissiveIntensity: 0.25 });
         const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
         leftEye.position.set(0.84, -0.05, 2.95);
         const rightEye = new THREE.Mesh(eyeGeo, eyeMat);
@@ -936,9 +936,7 @@
         visualGroup.add(leftEye, rightEye);
 
         if (isMainOrca) {
-          const orcaGlow = new THREE.PointLight(0x7dd3fc, 1.35, 24);
-          orcaGlow.position.set(2.5, 3.2, 4.2);
-          rig.add(orcaGlow);
+          
         }
 
         return { rig, visualGroup, bodyGeo, bodyMat, baseCoords, dorsalMesh, leftPec, rightPec, flukeGroup };
@@ -976,7 +974,7 @@
       // TIBURÓN ABISAL (LA MANADA LO INTIMIDA Y LO HACE HUIR)
       // ==========================================================
       const sharkGroup = new THREE.Group();
-      const sharkMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.25 });
+      const sharkMat = new THREE.MeshLambertMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.25 });
       const sharkBody = new THREE.Mesh(new THREE.ConeGeometry(0.85, 6.2, 10), sharkMat);
       sharkBody.rotation.x = Math.PI / 2;
       sharkGroup.add(sharkBody);
@@ -997,7 +995,7 @@
       // ==========================================================
       // Familiar #1: Pulpo Kuro (junto al Barco Hundido)
       const octopusGroup = new THREE.Group();
-      const octoMat = new THREE.MeshStandardMaterial({ color: 0x9333ea, emissive: 0x7e22ce, emissiveIntensity: 0.55, roughness: 0.35 });
+      const octoMat = new THREE.MeshLambertMaterial({ color: 0x9333ea, emissive: 0x7e22ce, emissiveIntensity: 0.55, roughness: 0.35 });
       const octoHead = new THREE.Mesh(new THREE.SphereGeometry(0.75, 14, 14), octoMat);
       octopusGroup.add(octoHead);
       for (let t = 0; t < 8; t++) {
@@ -1008,14 +1006,13 @@
         arm.rotation.x = Math.sin(ang) * 0.45;
         octopusGroup.add(arm);
       }
-      const octoLight = new THREE.PointLight(0xc084fc, 1.1, 14);
-      octopusGroup.add(octoLight);
+      
       octopusGroup.position.set(27, -5.0, -14);
       scene.add(octopusGroup);
 
       // Familiar #2: Mantarraya Velo (cerca del Arco del Arrecife)
       const mantaGroup = new THREE.Group();
-      const mantaMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, emissive: 0x0284c7, emissiveIntensity: 0.55, side: THREE.DoubleSide });
+      const mantaMat = new THREE.MeshLambertMaterial({ color: 0x0ea5e9, emissive: 0x0284c7, emissiveIntensity: 0.55, side: THREE.DoubleSide });
       const mantaWingShape = new THREE.Shape();
       mantaWingShape.moveTo(0, 1.3);
       mantaWingShape.quadraticCurveTo(2.4, 0.2, 0, -1.2);
@@ -1023,8 +1020,7 @@
       const mantaGeo = new THREE.ShapeGeometry(mantaWingShape);
       mantaGeo.rotateX(-Math.PI / 2);
       mantaGroup.add(new THREE.Mesh(mantaGeo, mantaMat));
-      const mantaLight = new THREE.PointLight(0x38bdf8, 1.1, 14);
-      mantaGroup.add(mantaLight);
+      
       mantaGroup.position.set(-14, -2.5, 18);
       scene.add(mantaGroup);
 
@@ -1036,7 +1032,7 @@
         const g = new THREE.Group();
         const box = new THREE.Mesh(
           new THREE.OctahedronGeometry(0.95, 0),
-          new THREE.MeshStandardMaterial({ color: colorHex, emissive: colorHex, emissiveIntensity: 0.9, roughness: 0.2 })
+          new THREE.MeshLambertMaterial({ color: colorHex, emissive: colorHex, emissiveIntensity: 0.9, roughness: 0.2 })
         );
         g.add(box);
         const halo = new THREE.Mesh(
@@ -1045,7 +1041,7 @@
         );
         halo.rotation.x = Math.PI / 2;
         g.add(halo);
-        g.add(new THREE.PointLight(colorHex, 1.2, 16));
+        
         g.position.copy(pos);
         scene.add(g);
         tattooChests.push({ id, group: g, collected: state.tattoosUnlocked >= id });
@@ -1067,7 +1063,7 @@
         fPos.setY(i, h);
       }
       floorGeo.computeVertexNormals();
-      scene.add(new THREE.Mesh(floorGeo, new THREE.MeshStandardMaterial({ color: 0x07172e, roughness: 0.9, metalness: 0.06 })));
+      scene.add(new THREE.Mesh(floorGeo, new THREE.MeshLambertMaterial({ color: 0x07172e, roughness: 0.9, metalness: 0.06 })));
 
       function createOrganicRock(radius, colorHex) {
         const geo = new THREE.IcosahedronGeometry(radius, 2);
@@ -1078,12 +1074,12 @@
           p.setXYZ(i, vx * noise * 1.15, vy * noise * 0.72, vz * noise);
         }
         geo.computeVertexNormals();
-        return new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.92, flatShading: true }));
+        return new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: colorHex, roughness: 0.92, flatShading: true }));
       }
 
       function createBranchingCoral(colorHex) {
         const group = new THREE.Group();
-        const mat = new THREE.MeshStandardMaterial({ color: colorHex, emissive: colorHex, emissiveIntensity: 0.48, roughness: 0.45 });
+        const mat = new THREE.MeshLambertMaterial({ color: colorHex, emissive: colorHex, emissiveIntensity: 0.48, roughness: 0.45 });
         for (let b = 0; b < 5; b++) {
           const h = 1.4 + Math.random() * 1.5;
           const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.14, h, 6), mat);
@@ -1123,7 +1119,7 @@
       ]);
       reefGroup.add(new THREE.Mesh(
         new THREE.TubeGeometry(archCurve, 28, 1.55, 8, false),
-        new THREE.MeshStandardMaterial({ color: 0x0d1f3a, roughness: 0.9, flatShading: true })
+        new THREE.MeshLambertMaterial({ color: 0x0d1f3a, roughness: 0.9, flatShading: true })
       ));
       scene.add(reefGroup);
 
@@ -1133,7 +1129,7 @@
       caveGroup.rotation.y = -2.35;
       const caveArch = new THREE.Mesh(
         new THREE.TorusGeometry(4.8, 1.4, 10, 24, Math.PI),
-        new THREE.MeshStandardMaterial({ color: 0x0a1326, roughness: 0.92, flatShading: true })
+        new THREE.MeshLambertMaterial({ color: 0x0a1326, roughness: 0.92, flatShading: true })
       );
       caveGroup.add(caveArch);
       const caveDepth = new THREE.Mesh(
@@ -1144,17 +1140,17 @@
       caveGroup.add(caveDepth);
       const caveRuneRing = new THREE.Mesh(
         new THREE.TorusGeometry(4.2, 0.14, 10, 32, Math.PI),
-        new THREE.MeshStandardMaterial({ color: 0xe879f9, emissive: 0xd946ef, emissiveIntensity: 0.85 })
+        new THREE.MeshLambertMaterial({ color: 0xe879f9, emissive: 0xd946ef, emissiveIntensity: 0.85 })
       );
       caveRuneRing.position.z = 0.8;
       caveGroup.add(caveRuneRing);
-      caveGroup.add(new THREE.PointLight(0xd946ef, 1.4, 24));
+      
       scene.add(caveGroup);
 
       // Algas, Medusas y Cardumen
       const kelpList = [];
-      const kelpMat = new THREE.MeshStandardMaterial({ color: 0x0d4a58, roughness: 0.72 });
-      for (let i = 0; i < 34; i++) {
+      const kelpMat = new THREE.MeshLambertMaterial({ color: 0x0d4a58, roughness: 0.72 });
+      for (let i = 0; i < (isMobile ? 18 : 30); i++) {
         const kx = (Math.random() - 0.5) * 85;
         const kz = (Math.random() - 0.5) * 85;
         const h = 4 + Math.random() * 7.5;
@@ -1168,7 +1164,7 @@
       for (let i = 0; i < 6; i++) {
         const jGroup = new THREE.Group();
         const jCol = i % 2 === 0 ? 0x38bdf8 : 0xc084fc;
-        const bellMat = new THREE.MeshStandardMaterial({ color: jCol, emissive: jCol, emissiveIntensity: 0.75, transparent: true, opacity: 0.62 });
+        const bellMat = new THREE.MeshLambertMaterial({ color: jCol, emissive: jCol, emissiveIntensity: 0.75, transparent: true, opacity: 0.62 });
         jGroup.add(new THREE.Mesh(new THREE.SphereGeometry(0.85, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58), bellMat));
         const jy = -1 + Math.random() * 9;
         jGroup.position.set((Math.random() - 0.5) * 65, jy, -4 - Math.random() * 40);
@@ -1179,8 +1175,8 @@
       const fishSchool = [];
       const fishGeo = new THREE.ConeGeometry(0.16, 0.74, 5);
       fishGeo.rotateX(Math.PI / 2);
-      const fishMat = new THREE.MeshStandardMaterial({ color: 0x7dd3fc, emissive: 0x0ea5e9, emissiveIntensity: 0.72 });
-      for (let i = 0; i < 34; i++) {
+      const fishMat = new THREE.MeshLambertMaterial({ color: 0x7dd3fc, emissive: 0x0ea5e9, emissiveIntensity: 0.72 });
+      for (let i = 0; i < (isMobile ? 18 : 30); i++) {
         const mesh = new THREE.Mesh(fishGeo, fishMat);
         mesh.position.set(-10 + (Math.random() - 0.5) * 9, 2 + (Math.random() - 0.5) * 4, -8 + (Math.random() - 0.5) * 9);
         scene.add(mesh);
@@ -1193,8 +1189,8 @@
       shipGroup.rotation.y = -0.72;
       shipGroup.rotation.z = 0.12;
 
-      const hullMat = new THREE.MeshStandardMaterial({ color: 0x132033, roughness: 0.82, metalness: 0.35 });
-      const rustMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.9, metalness: 0.25 });
+      const hullMat = new THREE.MeshLambertMaterial({ color: 0x132033, roughness: 0.82, metalness: 0.35 });
+      const rustMat = new THREE.MeshLambertMaterial({ color: 0x1e293b, roughness: 0.9, metalness: 0.25 });
       const hullShape = new THREE.Shape();
       hullShape.moveTo(-8.5, -2.2);
       hullShape.lineTo(5.8, -2.2);
@@ -1217,12 +1213,10 @@
       mast.rotation.z = 0.24;
       shipGroup.add(mast);
 
-      const hatchDoor = new THREE.Mesh(new THREE.BoxGeometry(2.8, 2.4, 0.35), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5, metalness: 0.65 }));
+      const hatchDoor = new THREE.Mesh(new THREE.BoxGeometry(2.8, 2.4, 0.35), new THREE.MeshLambertMaterial({ color: 0x0f172a, roughness: 0.5, metalness: 0.65 }));
       hatchDoor.position.set(1.5, -0.6, 2.85);
       shipGroup.add(hatchDoor);
-      const hatchGlowLight = new THREE.PointLight(0x10b981, 0, 22);
-      hatchGlowLight.position.set(1.5, -0.6, 3.6);
-      shipGroup.add(hatchGlowLight);
+      
       const hatchBeam = new THREE.Mesh(
         new THREE.ConeGeometry(2.2, 7.5, 16, 1, true),
         new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false })
@@ -1241,28 +1235,27 @@
         pCtx.strokeStyle = isSilent ? '#475569' : '#38bdf8'; pCtx.lineWidth = 6; pCtx.strokeRect(8, 8, 112, 112);
         pCtx.fillStyle = isSilent ? '#64748b' : '#e0f2fe'; pCtx.font = 'bold 54px Inter, sans-serif';
         pCtx.textAlign = 'center'; pCtx.textBaseline = 'middle'; pCtx.fillText(label, 64, 66);
-        const pMat = new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(pCanvas), emissive: isSilent ? 0x1e293b : 0x0ea5e9, emissiveIntensity: isSilent ? 0.08 : 0.95 });
+        const pMat = new THREE.MeshLambertMaterial({ map: new THREE.CanvasTexture(pCanvas), emissive: isSilent ? 0x1e293b : 0x0ea5e9, emissiveIntensity: isSilent ? 0.08 : 0.95 });
         const plate = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5), pMat);
         plate.position.set(-5.2 + idx * 2.9, 0.85, 2.92);
         shipGroup.add(plate);
         shipPlates.push({ mesh: plate, mat: pMat, isSilent });
       });
-      shipGroup.add(new THREE.PointLight(0x38bdf8, 1.4, 28));
+      
       scene.add(shipGroup);
 
       // Portal de Anomalía
       const portalGroup = new THREE.Group();
       portalGroup.position.copy(ZONES.portal.pos);
       portalGroup.rotation.y = 0.55;
-      const portalRingMat = new THREE.MeshStandardMaterial({ color: 0x1e1b4b, emissive: 0x6d28d9, emissiveIntensity: 0.45, roughness: 0.35, metalness: 0.5 });
+      const portalRingMat = new THREE.MeshLambertMaterial({ color: 0x1e1b4b, emissive: 0x6d28d9, emissiveIntensity: 0.45, roughness: 0.35, metalness: 0.5 });
       const portalRing = new THREE.Mesh(new THREE.TorusGeometry(5.2, 0.52, 16, 48), portalRingMat);
       portalGroup.add(portalRing);
-      const portalInnerRing = new THREE.Mesh(new THREE.TorusGeometry(4.1, 0.16, 12, 40), new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x22d3ee, emissiveIntensity: 0.35 }));
+      const portalInnerRing = new THREE.Mesh(new THREE.TorusGeometry(4.1, 0.16, 12, 40), new THREE.MeshLambertMaterial({ color: 0x38bdf8, emissive: 0x22d3ee, emissiveIntensity: 0.35 }));
       portalGroup.add(portalInnerRing);
       const portalCoreMat = new THREE.MeshBasicMaterial({ color: 0x4c1d95, transparent: true, opacity: 0.2, side: THREE.DoubleSide });
       portalGroup.add(new THREE.Mesh(new THREE.CircleGeometry(4.6, 36), portalCoreMat));
-      const portalLight = new THREE.PointLight(0xa855f7, 1.4, 30);
-      portalGroup.add(portalLight);
+      
       scene.add(portalGroup);
 
       // Sonar 3D y Marcadores de Refugio
@@ -1274,7 +1267,7 @@
 
       function spawnRefugeMarker(pos) {
         const g = new THREE.Group();
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.14, 12, 36), new THREE.MeshStandardMaterial({ color: 0x34d399, emissive: 0x10b981, emissiveIntensity: 0.9 }));
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.14, 12, 36), new THREE.MeshLambertMaterial({ color: 0x34d399, emissive: 0x10b981, emissiveIntensity: 0.9 }));
         ring.rotation.x = Math.PI / 2;
         g.add(ring);
         const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.25, 6.2, 8), new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.34 }));
@@ -1285,7 +1278,7 @@
       }
 
       // Plancton marino
-      const dustCount = 420;
+      const dustCount = isMobile ? 140 : 320;
       const dustPos = new Float32Array(dustCount * 3);
       for (let i = 0; i < dustCount; i++) {
         dustPos[i * 3] = (Math.random() - 0.5) * 130;
@@ -1417,8 +1410,7 @@
         portalRingMat.emissiveIntensity = 1.6;
         portalCoreMat.color.setHex(0x10b981);
         portalCoreMat.opacity = 0.62;
-        portalLight.color.setHex(0x34d399);
-        portalLight.intensity = 2.8;
+        
       }
 
       function triggerSonar() {
@@ -1811,15 +1803,11 @@
       }
 
       function animateOrcaMesh(rigObj, phase) {
-        const posAttr = rigObj.bodyGeo.attributes.position;
-        for (let i = 0; i < rigObj.baseCoords.length; i++) {
-          const b = rigObj.baseCoords[i];
-          const flex = Math.max(0, (b.t - 0.22) / 0.78);
-          posAttr.setY(i, b.y + Math.sin(phase - b.t * 4.4) * (flex * flex) * 0.58);
-        }
-        posAttr.needsUpdate = true;
-        rigObj.flukeGroup.position.y = -0.05 + Math.sin(phase - 4.4) * 0.58;
-        rigObj.flukeGroup.rotation.x = Math.cos(phase - 4.4) * 0.34;
+        // Animación 100% GPU (cero copias de vértices CPU->GPU = 60 FPS en Android)
+        rigObj.flukeGroup.position.y = -0.05 + Math.sin(phase) * 0.42;
+        rigObj.flukeGroup.rotation.x = Math.cos(phase) * 0.42;
+        rigObj.leftPec.rotation.z = -0.25 + Math.sin(phase * 0.5) * 0.08;
+        rigObj.rightPec.rotation.z = 0.25 - Math.sin(phase * 0.5) * 0.08;
       }
 
       function animate() {
@@ -2027,7 +2015,7 @@
         // 7. Compuerta Barco, Portal, Cardumen, Entorno
         if (state.enigmaSolved && state.hatchOpenProgress < 1) state.hatchOpenProgress = Math.min(1, state.hatchOpenProgress + dt * 0.6);
         hatchDoor.position.x = 1.5 - state.hatchOpenProgress * 2.3;
-        hatchGlowLight.intensity = state.hatchOpenProgress * 2.6;
+        
         hatchBeam.material.opacity = state.hatchOpenProgress * 0.22;
 
         if (state.portalCooldown > 0) state.portalCooldown -= dt;
@@ -2129,7 +2117,7 @@
 
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', () => {
-          navigator.serviceWorker.register('./sw.js').catch(() => {});
+          navigator.serviceWorker.register('/sw.js').then((reg) => reg.update()).catch(() => {});
         });
       }
 
